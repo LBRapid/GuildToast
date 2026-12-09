@@ -1,0 +1,11 @@
+## Interface: 16001, 120001, 120000
+## Title: GuildToast
+## Notes: Small, movable toast notifications for guild chat messages.
+## Version: @project-version@
+## Category: Chat
+## SavedVariables: GuildToastDB
+## OptionalDeps: LibSharedMedia-3.0, SharedMedia
+## IconTexture: Interface\FriendsFrame\UI-Toast-ChatInviteIcon
+## AddonCompartmentFunc: GuildToast_OnAddonCompartmentClick
+
+GuildToast.lua

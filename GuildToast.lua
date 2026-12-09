@@ -1,0 +1,738 @@
+-- GuildToast: small, movable toast notifications for guild chat.
+-- /gt          open settings
+-- /gt unlock   show the anchor so you can drag it (then /gt lock)
+-- /gt test     show a sample toast
+
+local ADDON_NAME = ...
+
+local DEFAULTS = {
+    enabled      = true,
+    point        = "TOP",
+    relPoint     = "TOP",
+    x            = 0,
+    y            = -180,
+    duration     = 6,      -- seconds a toast stays up
+    maxToasts    = 4,      -- toasts on screen at once
+    scale        = 1.0,
+    growUp       = false,  -- stack new toasts upward instead of downward
+    sound        = true,
+    soundChoice  = "kit:TELL_MESSAGE", -- see BUILTIN_SOUNDS, "lsm:<name>", or "custom"
+    soundChannel = "Master",
+    customSound  = "",     -- sound kit ID or file path, used when soundChoice = "custom"
+    officer      = false,  -- also toast officer chat
+    showOwn      = false,  -- toast your own guild messages
+    hideInCombat = false,
+}
+
+local TOAST_WIDTH   = 300
+local TOAST_HEIGHT  = 54
+local SPACING       = 6
+local FADE_IN       = 0.15
+local FADE_OUT      = 0.6
+local ICON          = "Interface\\FriendsFrame\\UI-Toast-ChatInviteIcon"
+
+local db
+local unlocked = false
+local active, pool = {}, {}
+local lastSound = -math.huge
+
+---------------------------------------------------------------------------
+-- Helpers
+---------------------------------------------------------------------------
+
+-- Midnight-era clients can hand addons "secret" values (e.g. chat during
+-- restricted content). Secrets can be displayed but not compared or edited.
+local function IsSecret(v)
+    return issecretvalue ~= nil and issecretvalue(v) == true
+end
+
+local function Print(msg)
+    print("|cff40ff40GuildToast|r: " .. msg)
+end
+
+local function ChatColor(chatType)
+    local info = ChatTypeInfo and ChatTypeInfo[chatType]
+    if info and info.r then return info.r, info.g, info.b end
+    if chatType == "OFFICER" then return 0.25, 0.75, 0.25 end
+    return 0.25, 1, 0.25
+end
+
+local function ClassColorFromGUID(guid)
+    if not guid or IsSecret(guid) or not GetPlayerInfoByGUID then return end
+    local ok, _, classFile = pcall(GetPlayerInfoByGUID, guid)
+    if not ok or not classFile or IsSecret(classFile) then return end
+    local c = (C_ClassColor and C_ClassColor.GetClassColor and C_ClassColor.GetClassColor(classFile))
+        or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile])
+    if c then return c.r, c.g, c.b end
+end
+
+local function OpenChat(cmd)
+    local open = ChatFrame_OpenChat or (ChatFrameUtil and ChatFrameUtil.OpenChat)
+    if open then pcall(open, cmd) end
+end
+
+local function Trim(s)
+    return ((s or ""):gsub("^%s*(.-)%s*$", "%1"))
+end
+
+---------------------------------------------------------------------------
+-- Sounds
+---------------------------------------------------------------------------
+
+-- Built-in game sounds. `kit` is the SOUNDKIT key (used when the client has
+-- it); `id` is the numeric fallback.
+local BUILTIN_SOUNDS = {
+    { key = "kit:TELL_MESSAGE",     name = "Whisper",          kit = "TELL_MESSAGE",     id = 3081 },
+    { key = "kit:UI_BNET_TOAST",    name = "Battle.net toast", kit = "UI_BNET_TOAST",    id = 18019 },
+    { key = "kit:MAP_PING",         name = "Map ping",         kit = "MAP_PING",         id = 3175 },
+    { key = "kit:READY_CHECK",      name = "Ready check",      kit = "READY_CHECK",      id = 8960 },
+    { key = "kit:RAID_WARNING",     name = "Raid warning",     kit = "RAID_WARNING",     id = 8959 },
+    { key = "kit:IG_PLAYER_INVITE", name = "Party invite",     kit = "IG_PLAYER_INVITE", id = 880 },
+}
+local CHANNELS = { "Master", "SFX", "Dialog", "Ambience", "Music" }
+
+-- LibSharedMedia ships inside many popular addons; if it's loaded, every
+-- sound registered with it shows up in the picker too.
+local function GetLSM()
+    return LibStub and LibStub("LibSharedMedia-3.0", true)
+end
+
+local function SoundOptions()
+    local list = {}
+    for _, s in ipairs(BUILTIN_SOUNDS) do
+        list[#list + 1] = { key = s.key, name = s.name }
+    end
+    local lsm = GetLSM()
+    if lsm then
+        for _, name in ipairs(lsm:List("sound")) do
+            if name ~= "None" then list[#list + 1] = { key = "lsm:" .. name, name = name } end
+        end
+    end
+    if db.customSound ~= "" then
+        list[#list + 1] = { key = "custom", name = "Custom" }
+    end
+    return list
+end
+
+local function ChannelOptions()
+    local list = {}
+    for _, c in ipairs(CHANNELS) do list[#list + 1] = { key = c, name = c } end
+    return list
+end
+
+local function SoundName(key)
+    for _, o in ipairs(SoundOptions()) do
+        if o.key == key then return o.name end
+    end
+    return "Whisper"
+end
+
+local function PlayChoice(key)
+    local channel = db.soundChannel or "Master"
+    if key == "custom" and db.customSound ~= "" then
+        local id = tonumber(db.customSound)
+        if id then pcall(PlaySound, id, channel) else pcall(PlaySoundFile, db.customSound, channel) end
+        return
+    end
+    local lsmName = key and key:match("^lsm:(.+)$")
+    if lsmName then
+        local lsm = GetLSM()
+        local path = lsm and lsm:Fetch("sound", lsmName, true)
+        if path then pcall(PlaySoundFile, path, channel) return end
+    end
+    for _, s in ipairs(BUILTIN_SOUNDS) do
+        if s.key == key then
+            pcall(PlaySound, (SOUNDKIT and SOUNDKIT[s.kit]) or s.id, channel)
+            return
+        end
+    end
+    -- Unknown or missing choice: fall back to the whisper sound.
+    pcall(PlaySound, (SOUNDKIT and SOUNDKIT.TELL_MESSAGE) or 3081, channel)
+end
+
+---------------------------------------------------------------------------
+-- Anchor (what you drag to position the toasts)
+---------------------------------------------------------------------------
+
+local anchor = CreateFrame("Frame", "GuildToastAnchor", UIParent)
+anchor:SetSize(TOAST_WIDTH, TOAST_HEIGHT)
+anchor:SetFrameStrata("HIGH")
+anchor:SetClampedToScreen(true)
+anchor:SetMovable(true)
+anchor:EnableMouse(false)
+anchor:RegisterForDrag("LeftButton")
+
+local box = CreateFrame("Frame", nil, anchor, "BackdropTemplate")
+box:SetAllPoints()
+box:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+box:SetBackdropColor(0.1, 0.6, 0.1, 0.35)
+box:SetBackdropBorderColor(0.25, 1, 0.25, 0.9)
+box:SetFrameLevel(anchor:GetFrameLevel() + 20)
+box:Hide()
+local boxText = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+boxText:SetPoint("CENTER")
+boxText:SetText("GuildToast\n|cffaaaaaaDrag to move  -  /gt lock when done|r")
+
+local function SavePosition()
+    local point, _, relPoint, x, y = anchor:GetPoint(1)
+    db.point, db.relPoint, db.x, db.y = point, relPoint, x, y
+end
+
+local function ApplyPosition()
+    anchor:SetScale(db.scale)
+    anchor:ClearAllPoints()
+    anchor:SetPoint(db.point, UIParent, db.relPoint, db.x, db.y)
+end
+
+anchor:SetScript("OnDragStart", function(self) self:StartMoving() end)
+anchor:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    self:SetUserPlaced(false) -- we save the position ourselves
+    SavePosition()
+end)
+
+---------------------------------------------------------------------------
+-- Toasts
+---------------------------------------------------------------------------
+
+local Release -- forward declaration
+
+local function Layout()
+    for i, t in ipairs(active) do
+        local offset = (i - 1) * (TOAST_HEIGHT + SPACING)
+        t:ClearAllPoints()
+        if db.growUp then
+            t:SetPoint("BOTTOM", anchor, "BOTTOM", 0, offset)
+        else
+            t:SetPoint("TOP", anchor, "TOP", 0, -offset)
+        end
+    end
+end
+
+local function Toast_OnUpdate(self, elapsed)
+    self.age = self.age + elapsed
+    if not self:IsMouseOver() then
+        self.remaining = self.remaining - elapsed
+    end
+    if self.remaining <= 0 then
+        Release(self)
+        return
+    end
+    local alpha = 1
+    if self.age < FADE_IN then alpha = self.age / FADE_IN end
+    if self.remaining < FADE_OUT then alpha = math.min(alpha, self.remaining / FADE_OUT) end
+    self:SetAlpha(alpha)
+end
+
+local function Toast_OnEnter(self)
+    self.remaining = math.max(self.remaining, FADE_OUT)
+    self:SetAlpha(1)
+    if self.fullText then
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetText(self.fullText, 1, 1, 1, 1, true)
+        GameTooltip:AddLine("Left-click: reply   Right-click: dismiss", 0.6, 0.6, 0.6)
+        GameTooltip:AddLine("Shift-drag: move", 0.6, 0.6, 0.6)
+        GameTooltip:Show()
+    end
+end
+
+local function Toast_OnLeave()
+    GameTooltip:Hide()
+end
+
+-- Shift-drag any toast (or plain drag while unlocked) to move the whole stack.
+local function Toast_OnDragStart(self)
+    if unlocked or IsShiftKeyDown() then
+        self.dragging = true
+        anchor:StartMoving()
+    end
+end
+
+local function Toast_OnDragStop(self)
+    if not self.dragging then return end
+    self.dragging = false
+    self.dragEnd = GetTime()
+    anchor:StopMovingOrSizing()
+    anchor:SetUserPlaced(false)
+    SavePosition()
+end
+
+local function Toast_OnClick(self, button)
+    -- A drag ends with a mouse-up; don't treat that as a click.
+    if self.dragging or (self.dragEnd and GetTime() - self.dragEnd < 0.3) then return end
+    if button == "LeftButton" and self.chatCmd then
+        OpenChat(self.chatCmd)
+    end
+    Release(self)
+end
+
+local function CreateToast()
+    local t = CreateFrame("Button", nil, anchor, "BackdropTemplate")
+    t:SetSize(TOAST_WIDTH, TOAST_HEIGHT)
+    t:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    t:SetBackdropColor(0.05, 0.05, 0.07, 0.92)
+    t:SetBackdropBorderColor(0, 0, 0, 1)
+    t:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+    t.accent = t:CreateTexture(nil, "ARTWORK")
+    t.accent:SetPoint("TOPLEFT", 1, -1)
+    t.accent:SetPoint("BOTTOMLEFT", 1, 1)
+    t.accent:SetWidth(3)
+
+    t.icon = t:CreateTexture(nil, "ARTWORK")
+    t.icon:SetSize(28, 28)
+    t.icon:SetPoint("LEFT", 12, 0)
+    t.icon:SetTexture(ICON)
+
+    t.tag = t:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    t.tag:SetPoint("TOPRIGHT", -8, -8)
+
+    t.title = t:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    t.title:SetPoint("TOPLEFT", t.icon, "TOPRIGHT", 8, 4)
+    t.title:SetPoint("RIGHT", t.tag, "LEFT", -6, 0)
+    t.title:SetJustifyH("LEFT")
+    t.title:SetWordWrap(false)
+
+    t.body = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    t.body:SetPoint("TOPLEFT", t.title, "BOTTOMLEFT", 0, -3)
+    t.body:SetPoint("RIGHT", t, "RIGHT", -10, 0)
+    t.body:SetJustifyH("LEFT")
+    t.body:SetJustifyV("TOP")
+    t.body:SetWordWrap(true)
+    if t.body.SetMaxLines then t.body:SetMaxLines(2) end
+
+    t:SetScript("OnUpdate", Toast_OnUpdate)
+    t:SetScript("OnEnter", Toast_OnEnter)
+    t:SetScript("OnLeave", Toast_OnLeave)
+    t:SetScript("OnClick", Toast_OnClick)
+    t:RegisterForDrag("LeftButton")
+    t:SetScript("OnDragStart", Toast_OnDragStart)
+    t:SetScript("OnDragStop", Toast_OnDragStop)
+    return t
+end
+
+Release = function(t)
+    for i, a in ipairs(active) do
+        if a == t then
+            table.remove(active, i)
+            break
+        end
+    end
+    if GameTooltip:IsOwned(t) then GameTooltip:Hide() end
+    t:Hide()
+    t.fullText, t.chatCmd = nil, nil
+    pool[#pool + 1] = t
+    Layout()
+end
+
+local function ShowToast(sender, text, guid, chatType)
+    local t = table.remove(pool) or CreateToast()
+
+    -- Sender name, class-colored when we can tell the class.
+    if IsSecret(sender) then
+        t.title:SetText(sender)
+        t.title:SetTextColor(1, 1, 1)
+    else
+        local name = (Ambiguate and sender) and Ambiguate(sender, "short") or sender or "?"
+        t.title:SetText(name)
+        local r, g, b = ClassColorFromGUID(guid)
+        t.title:SetTextColor(r or 1, g or 0.82, b or 0)
+    end
+
+    t.body:SetText(text)
+    t.fullText = (not IsSecret(text)) and text or nil
+
+    local r, g, b = ChatColor(chatType)
+    t.accent:SetColorTexture(r, g, b, 1)
+    t.tag:SetText(chatType == "OFFICER" and "Officer" or "Guild")
+    t.tag:SetTextColor(r, g, b)
+    t.chatCmd = (chatType == "OFFICER") and "/o " or "/g "
+
+    t.age, t.remaining = 0, db.duration
+    t:SetAlpha(0)
+    t:Show()
+
+    table.insert(active, 1, t)
+    while #active > db.maxToasts do
+        Release(active[#active])
+    end
+    Layout()
+
+    if db.sound and GetTime() - lastSound > 1 then
+        lastSound = GetTime()
+        PlayChoice(db.soundChoice)
+    end
+end
+
+local function IsOwnMessage(sender, guid)
+    if guid and not IsSecret(guid) then
+        local me = UnitGUID("player")
+        if me and not IsSecret(me) then return guid == me end
+    end
+    if sender and not IsSecret(sender) and Ambiguate then
+        return Ambiguate(sender, "short") == UnitName("player")
+    end
+    return false
+end
+
+local TEST_LINES = {
+    "Anyone up for a dungeon run?",
+    "Grats on the mount!!",
+    "Raid invites going out in 10 minutes, be ready.",
+    "Does anyone have a spare stack of linen cloth? Will pay, just whisper me whenever you are free.",
+}
+
+local function ShowTest()
+    local line = TEST_LINES[math.random(#TEST_LINES)]
+    ShowToast(UnitName("player"), line, UnitGUID("player"), "GUILD")
+end
+
+---------------------------------------------------------------------------
+-- Lock / unlock
+---------------------------------------------------------------------------
+
+local RefreshConfig -- forward declaration
+
+local function SetUnlocked(state)
+    unlocked = state
+    anchor:EnableMouse(state)
+    box:SetShown(state)
+    if state then
+        Print("Anchor unlocked. Drag the green box, then type |cffffff00/gt lock|r.")
+        ShowTest()
+    else
+        Print("Anchor locked.")
+    end
+    if RefreshConfig then RefreshConfig() end
+end
+
+---------------------------------------------------------------------------
+-- Settings window
+---------------------------------------------------------------------------
+
+local config
+
+local function MakeCheck(parent, label, key, y, onChange)
+    local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    cb:SetSize(26, 26)
+    cb:SetPoint("TOPLEFT", 16, y)
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    fs:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+    fs:SetText(label)
+    cb:SetScript("OnClick", function(self)
+        db[key] = self:GetChecked() and true or false
+        if onChange then onChange() end
+    end)
+    cb.Refresh = function(self) self:SetChecked(db[key]) end
+    return cb
+end
+
+local function MakeStepper(parent, label, key, y, minV, maxV, step, fmt, onChange)
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    fs:SetPoint("TOPLEFT", 20, y)
+    fs:SetText(label)
+
+    local plus = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    plus:SetSize(24, 22)
+    plus:SetPoint("TOPRIGHT", -16, y + 4)
+    plus:SetText("+")
+
+    local value = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    value:SetPoint("RIGHT", plus, "LEFT", -6, 0)
+    value:SetWidth(44)
+
+    local minus = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    minus:SetSize(24, 22)
+    minus:SetPoint("RIGHT", value, "LEFT", -6, 0)
+    minus:SetText("-")
+
+    local ctl = {}
+    ctl.Refresh = function() value:SetText(string.format(fmt, db[key])) end
+    local function change(delta)
+        local v = db[key] + delta
+        v = math.floor(v / step + 0.5) * step -- avoid float drift
+        db[key] = math.max(minV, math.min(maxV, v))
+        ctl.Refresh()
+        if onChange then onChange() end
+    end
+    minus:SetScript("OnClick", function() change(-step) end)
+    plus:SetScript("OnClick", function() change(step) end)
+    return ctl
+end
+
+-- "<  value  >" picker. getOptions() returns { {key=, name=}, ... }.
+local function MakeCycler(parent, label, y, getOptions, getKey, setKey, preview)
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    fs:SetPoint("TOPLEFT", 20, y)
+    fs:SetText(label)
+
+    local play
+    if preview then
+        play = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+        play:SetSize(44, 22)
+        play:SetPoint("TOPRIGHT", -16, y + 4)
+        play:SetText("Play")
+        play:SetScript("OnClick", preview)
+    end
+
+    local nextB = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    nextB:SetSize(24, 22)
+    nextB:SetText(">")
+    if play then
+        nextB:SetPoint("RIGHT", play, "LEFT", -4, 0)
+    else
+        nextB:SetPoint("TOPRIGHT", -16, y + 4)
+    end
+
+    local value = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    value:SetPoint("RIGHT", nextB, "LEFT", -4, 0)
+    value:SetWidth(play and 110 or 158)
+    value:SetWordWrap(false)
+
+    local prevB = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    prevB:SetSize(24, 22)
+    prevB:SetPoint("RIGHT", value, "LEFT", -4, 0)
+    prevB:SetText("<")
+
+    local ctl = {}
+    ctl.Refresh = function()
+        local key, name = getKey(), getKey()
+        for _, o in ipairs(getOptions()) do
+            if o.key == key then name = o.name end
+        end
+        value:SetText(name)
+    end
+    local function step(delta)
+        local opts = getOptions()
+        if #opts == 0 then return end
+        local idx = 1
+        for i, o in ipairs(opts) do
+            if o.key == getKey() then idx = i end
+        end
+        idx = ((idx - 1 + delta) % #opts) + 1
+        setKey(opts[idx].key)
+        ctl.Refresh()
+        if preview then preview() end
+    end
+    prevB:SetScript("OnClick", function() step(-1) end)
+    nextB:SetScript("OnClick", function() step(1) end)
+    return ctl
+end
+
+local function BuildConfig()
+    local f = CreateFrame("Frame", "GuildToastConfig", UIParent, "BackdropTemplate")
+    f:SetSize(300, 520)
+    f:SetPoint("CENTER")
+    f:SetFrameStrata("DIALOG")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    f:SetBackdropColor(0.06, 0.06, 0.08, 0.96)
+    f:SetBackdropBorderColor(0.25, 1, 0.25, 0.6)
+    tinsert(UISpecialFrames, "GuildToastConfig") -- Esc closes it
+
+    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("TOP", 0, -12)
+    title:SetText("GuildToast")
+
+    local controls = {}
+    local y = -40
+    local function add(ctl) controls[#controls + 1] = ctl end
+
+    add(MakeCheck(f, "Enabled", "enabled", y)); y = y - 26
+    add(MakeCheck(f, "Play a sound", "sound", y)); y = y - 26
+    add(MakeCheck(f, "Include officer chat", "officer", y)); y = y - 26
+    add(MakeCheck(f, "Show my own messages", "showOwn", y)); y = y - 26
+    add(MakeCheck(f, "Hide during combat", "hideInCombat", y)); y = y - 26
+    add(MakeCheck(f, "Stack new toasts upward", "growUp", y, Layout)); y = y - 38
+
+    add(MakeStepper(f, "Seconds on screen", "duration", y, 2, 30, 1, "%d")); y = y - 30
+    add(MakeStepper(f, "Max toasts", "maxToasts", y, 1, 10, 1, "%d", function()
+        while #active > db.maxToasts do Release(active[#active]) end
+    end)); y = y - 30
+    add(MakeStepper(f, "Scale", "scale", y, 0.5, 2, 0.1, "%.1f", ApplyPosition)); y = y - 40
+
+    local function preview() PlayChoice(db.soundChoice) end
+    add(MakeCycler(f, "Sound", y, SoundOptions,
+        function() return db.soundChoice end,
+        function(k) db.soundChoice = k end,
+        preview)); y = y - 30
+    add(MakeCycler(f, "Channel", y, ChannelOptions,
+        function() return db.soundChannel end,
+        function(k) db.soundChannel = k end,
+        preview)); y = y - 32
+
+    local customLabel = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    customLabel:SetPoint("TOPLEFT", 20, y)
+    customLabel:SetText("Custom sound (sound ID or file path):")
+    y = y - 16
+
+    local input = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+    input:SetSize(200, 20)
+    input:SetPoint("TOPLEFT", 26, y)
+    input:SetAutoFocus(false)
+    local function applyCustom()
+        db.customSound = Trim(input:GetText())
+        if db.customSound ~= "" then
+            db.soundChoice = "custom"
+            db.sound = true
+            PlayChoice("custom")
+        elseif db.soundChoice == "custom" then
+            db.soundChoice = DEFAULTS.soundChoice
+        end
+        input:ClearFocus()
+        f.Refresh()
+    end
+    input:SetScript("OnEnterPressed", applyCustom)
+    input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    add({ Refresh = function() input:SetText(db.customSound or "") end })
+
+    local use = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    use:SetSize(44, 22)
+    use:SetPoint("TOPRIGHT", -16, y + 1)
+    use:SetText("Use")
+    use:SetScript("OnClick", applyCustom)
+    y = y - 36
+
+    local move = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    move:SetSize(130, 24)
+    move:SetPoint("TOPLEFT", 16, y)
+    move:SetScript("OnClick", function() SetUnlocked(not unlocked) end)
+
+    local test = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    test:SetSize(130, 24)
+    test:SetPoint("TOPRIGHT", -16, y)
+    test:SetText("Test toast")
+    test:SetScript("OnClick", ShowTest)
+    y = y - 30
+
+    local reset = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    reset:SetSize(130, 24)
+    reset:SetPoint("TOPLEFT", 16, y)
+    reset:SetText("Reset position")
+    reset:SetScript("OnClick", function()
+        db.point, db.relPoint, db.x, db.y = DEFAULTS.point, DEFAULTS.relPoint, DEFAULTS.x, DEFAULTS.y
+        ApplyPosition()
+    end)
+
+    local close = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    close:SetSize(130, 24)
+    close:SetPoint("TOPRIGHT", -16, y)
+    close:SetText("Close")
+    close:SetScript("OnClick", function() f:Hide() end)
+
+    f.Refresh = function()
+        for _, c in ipairs(controls) do c:Refresh() end
+        move:SetText(unlocked and "Lock position" or "Move toasts")
+    end
+    f:SetScript("OnShow", f.Refresh)
+    f:Hide()
+    return f
+end
+
+RefreshConfig = function()
+    if config and config:IsShown() then config.Refresh() end
+end
+
+local function ToggleConfig()
+    config = config or BuildConfig()
+    config:SetShown(not config:IsShown())
+end
+
+-- Clicking GuildToast in the minimap addon compartment opens settings.
+function GuildToast_OnAddonCompartmentClick()
+    ToggleConfig()
+end
+
+---------------------------------------------------------------------------
+-- Slash commands
+---------------------------------------------------------------------------
+
+SLASH_GUILDTOAST1 = "/gt"
+SLASH_GUILDTOAST2 = "/guildtoast"
+SlashCmdList.GUILDTOAST = function(msg)
+    local cmd = (msg or ""):lower():match("^%s*(%S*)")
+    if cmd == "" or cmd == "config" or cmd == "options" then
+        ToggleConfig()
+    elseif cmd == "unlock" or cmd == "move" then
+        SetUnlocked(true)
+    elseif cmd == "lock" then
+        SetUnlocked(false)
+    elseif cmd == "test" then
+        ShowTest()
+    elseif cmd == "sound" then
+        local value = Trim((msg or ""):match("^%s*%S+(.*)$"))
+        if value == "" then
+            Print("Sound: " .. (db.sound and SoundName(db.soundChoice) or "off")
+                .. ". Pick one in /gt, or use /gt sound <sound ID or file path> | off | on")
+        elseif value:lower() == "off" then
+            db.sound = false
+            Print("Sound off.")
+        elseif value:lower() == "on" then
+            db.sound = true
+            Print("Sound on: " .. SoundName(db.soundChoice))
+        else
+            db.customSound, db.soundChoice, db.sound = value, "custom", true
+            PlayChoice("custom")
+            Print("Custom sound set to " .. value)
+        end
+        RefreshConfig()
+    elseif cmd == "reset" then
+        db.point, db.relPoint, db.x, db.y = DEFAULTS.point, DEFAULTS.relPoint, DEFAULTS.x, DEFAULTS.y
+        ApplyPosition()
+        Print("Position reset.")
+    else
+        Print("/gt (settings), /gt unlock, /gt lock, /gt test, /gt reset, /gt sound <ID|path|on|off>")
+    end
+end
+
+---------------------------------------------------------------------------
+-- Events
+---------------------------------------------------------------------------
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("ADDON_LOADED")
+events:RegisterEvent("CHAT_MSG_GUILD")
+events:RegisterEvent("CHAT_MSG_OFFICER")
+events:RegisterEvent("PLAYER_REGEN_DISABLED")
+
+events:SetScript("OnEvent", function(_, event, ...)
+    if event == "ADDON_LOADED" then
+        if ... ~= ADDON_NAME then return end
+        GuildToastDB = GuildToastDB or {}
+        db = GuildToastDB
+        for k, v in pairs(DEFAULTS) do
+            if db[k] == nil then db[k] = v end
+        end
+        ApplyPosition()
+        events:UnregisterEvent("ADDON_LOADED")
+        return
+    end
+
+    if not db then return end
+
+    if event == "PLAYER_REGEN_DISABLED" then
+        if db.hideInCombat then
+            while #active > 0 do Release(active[1]) end
+        end
+        return
+    end
+
+    if not db.enabled then return end
+    if db.hideInCombat and InCombatLockdown() then return end
+
+    local chatType = (event == "CHAT_MSG_OFFICER") and "OFFICER" or "GUILD"
+    if chatType == "OFFICER" and not db.officer then return end
+
+    local text, sender = ...
+    local guid = select(12, ...)
+
+    if not IsSecret(text) and (text == nil or text == "") then return end
+    if not db.showOwn and IsOwnMessage(sender, guid) then return end
+
+    ShowToast(sender, text, guid, chatType)
+end)
