@@ -32,8 +32,10 @@ with `AddOns/GuildToast/GuildToast.toc`.
 
 ## Releasing
 
-Bump nothing by hand. Tag and push, and the workflow builds the zip and
-publishes the GitHub release that WowUp picks up:
+Add a `## vX.Y.Z` section to the top of [CHANGELOG.md](CHANGELOG.md) and
+commit it; that section becomes the release notes WowUp shows as the
+changelog. Then tag and push, and the workflow builds the zip and publishes
+the release (it stops if the changelog section is missing):
 
 ```bash
 git tag v1.1.0

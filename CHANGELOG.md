@@ -1,0 +1,21 @@
+# Changelog
+
+Each release's section below becomes its GitHub release notes, which WowUp
+shows as the changelog. Add a new `## vX.Y.Z` section at the top before
+tagging.
+
+## v1.0.0
+
+First release.
+
+- Toast popups for guild chat: sender name in class color, message below.
+- Officer chat toasts (off by default) and an option to show your own messages.
+- Move the toasts anywhere: `/gt unlock` and drag, or Shift-drag any toast.
+- Pick the notification sound: built-in game sounds, any LibSharedMedia sound,
+  or your own sound ID or file path (`/gt sound`). Choose the sound channel too.
+- Settings window (`/gt` or the minimap addon menu): time on screen, max
+  toasts, scale, stack direction, hide during combat.
+- Left-click a toast to reply in guild chat, right-click to dismiss it, hover
+  to keep it open and read the full message.
+- Still shows a toast when the game hides chat from addons in restricted
+  content (no class color in that case).
