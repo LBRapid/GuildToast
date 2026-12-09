@@ -1,34 +1,160 @@
 # GuildToast
 
 Small, movable toast notifications for guild chat in World of Warcraft:
-Forever. A popup shows the sender (in class color) and the message,
-whisper-messenger style, with a sound you can choose.
+Forever. When someone talks in guild chat, a popup shows who said it (in
+class color) and what they said, whisper-messenger style, with a sound you
+can choose.
+
+- [Install](#install)
+- [Getting started](#getting-started)
+- [Usage](#usage)
+- [Settings](#settings)
+- [Troubleshooting](#troubleshooting)
 
 ## Install
 
-**WowUp:** Get Addons → Install from URL →
-`https://github.com/LBRapid/GuildToast`
+GuildToast is published as GitHub releases. Pick whichever addon manager
+you use, or install it by hand.
 
-**By hand:** download the zip from the
-[latest release](https://github.com/LBRapid/GuildToast/releases/latest) and
-unzip it into `World of Warcraft/_forever_/Interface/AddOns`, so you end up
-with `AddOns/GuildToast/GuildToast.toc`.
+### WowUp (recommended, gets updates automatically)
 
-## Use
+1. Open WowUp and choose your **WoW Forever** installation at the top.
+2. Go to **Get Addons** and click **Install from URL**.
+3. Paste `https://github.com/LBRapid/GuildToast` and click **Import**,
+   then **Install**.
+4. Start the game, or type `/reload` if it's already running.
+
+New releases show up in WowUp's **My Addons** list like any other update.
+
+### CurseForge app
+
+GuildToast isn't listed on CurseForge, so the CurseForge app can't search
+for it or update it. You can still use it alongside the app:
+
+1. In the CurseForge app, open **World of Warcraft**, choose your
+   **WoW Forever** installation, then use the **⋯** menu → **Open Folder**
+   to open its addons folder.
+2. Download `GuildToast-vX.Y.Z.zip` from the
+   [latest release](https://github.com/LBRapid/GuildToast/releases/latest).
+3. Unzip it into that folder so you end up with
+   `AddOns/GuildToast/GuildToast.toc` (not `AddOns/GuildToast/GuildToast/…`).
+4. Start the game, or type `/reload`.
+
+The CurseForge app will list GuildToast as an addon it doesn't manage. To
+update, repeat steps 2–3 with the newer zip (your settings are kept).
+
+### By hand
+
+1. Download `GuildToast-vX.Y.Z.zip` from the
+   [latest release](https://github.com/LBRapid/GuildToast/releases/latest).
+2. Unzip it into your WoW Forever addons folder:
+   - **macOS:** `/Applications/World of Warcraft/_forever_/Interface/AddOns`
+   - **Windows:** `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns`
+3. Check you have `AddOns/GuildToast/GuildToast.toc`, then start the game
+   or `/reload`.
+
+## Getting started
+
+1. On the character select screen, open **AddOns** and make sure
+   **GuildToast** is ticked. If it says *out of date*, tick
+   **Load out of date AddOns**.
+2. In game, type `/gt test` to see a sample toast.
+3. Type `/gt unlock`, drag the green box to where you want toasts to appear,
+   then type `/gt lock`.
+4. Type `/gt` to open settings and pick your sound.
+
+That's it. Guild messages from other players now pop up as toasts.
+
+## Usage
+
+### The toasts
+
+Each toast shows the sender's name in class color, with the message below
+(up to two lines). Toasts stack, newest first, and fade out after a few
+seconds.
+
+| Mouse | What it does |
+| --- | --- |
+| **Hover** | Keeps the toast open and shows the full message in a tooltip |
+| **Left-click** | Opens chat ready to reply in guild (or officer) chat |
+| **Right-click** | Dismisses the toast |
+| **Shift-drag** | Moves the whole stack (works any time) |
+
+### Moving the toasts
+
+- **Shift-drag** any toast, or
+- type `/gt unlock` (or click **Move toasts** in settings), drag the green
+  box, then `/gt lock`.
+
+The position is saved. `/gt reset` puts it back in the default spot near the
+top of the screen.
+
+### Changing the sound
+
+Open `/gt` and use the **Sound** row: click **<** or **>** to cycle through
+sounds (each one plays as you pick it) or **Play** to hear the current one.
+The list includes:
+
+- Built-in game sounds: Whisper (default), Battle.net toast, Map ping,
+  Ready check, Raid warning, Party invite.
+- Every sound from **LibSharedMedia**, if any of your other addons include it
+  (many popular ones do).
+- **Custom:** type a game sound ID or a sound file path into the
+  **Custom sound** box and press **Use** (or Enter).
+
+The **Channel** row picks which volume slider the sound follows (Master,
+SFX, Dialog, Ambience, Music).
+
+For your own sound file, put it in a folder of its own, like
+`Interface\AddOns\MySounds\ping.ogg` (not inside the GuildToast folder,
+which updates replace), restart the game so it sees the new file, then enter
+that path as the custom sound.
+
+### Commands
 
 | Command | What it does |
 | --- | --- |
-| `/gt` | Settings window (also in the minimap addon menu) |
-| `/gt unlock` / `/gt lock` | Show / hide the anchor so you can drag the toasts |
+| `/gt` | Open or close the settings window (also in the minimap addon menu) |
 | `/gt test` | Show a sample toast |
-| `/gt reset` | Put the toasts back in the default spot |
-| `/gt sound <ID or file path>` | Use a custom sound (`on` / `off` also work) |
+| `/gt unlock` / `/gt lock` | Show / hide the draggable anchor |
+| `/gt reset` | Reset the position |
+| `/gt sound` | Show the current sound |
+| `/gt sound <ID or file path>` | Use a custom sound |
+| `/gt sound off` / `/gt sound on` | Mute / unmute |
 
-- **Left-click** a toast to reply in guild chat, **right-click** to dismiss
-  it, **Shift-drag** it to move the stack.
-- Settings: sound (built-in sounds, LibSharedMedia sounds, or custom),
-  sound channel, officer chat, your own messages, hide in combat, stack
-  direction, time on screen, max toasts, scale.
+`/guildtoast` works the same as `/gt`.
+
+## Settings
+
+All of these are in the `/gt` window. Settings are saved for your whole
+account.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Enabled | On | Turn all toasts on or off |
+| Play a sound | On | Play the chosen sound with each toast (at most once a second) |
+| Include officer chat | Off | Also toast officer chat (left-click replies with `/o`) |
+| Show my own messages | Off | Toast your own guild messages too |
+| Hide during combat | Off | No toasts while you're in combat |
+| Stack new toasts upward | Off | Grow the stack up instead of down |
+| Seconds on screen | 6 | 2–30 seconds |
+| Max toasts | 4 | 1–10 toasts at once; the oldest goes first |
+| Scale | 1.0 | 0.5–2.0 |
+| Sound / Channel / Custom sound | Whisper / Master | See [Changing the sound](#changing-the-sound) |
+
+## Troubleshooting
+
+- **Nothing pops up:** check **Enabled** and **Hide during combat** in `/gt`.
+  Your own messages are hidden unless **Show my own messages** is on, so
+  test with `/gt test` or have a guildmate say something.
+- **Toasts are off screen:** type `/gt reset`.
+- **Two toasts for every message:** another addon or aura is also showing
+  guild chat popups. Turn one of them off.
+- **No class color on a name:** in some restricted content the game hides
+  chat details from addons. GuildToast still shows the message, just without
+  the color.
+- **Custom sound doesn't play:** the file path must be inside the game's
+  `Interface` folder, and the game must be restarted after adding a new file.
 
 ## Releasing
 
