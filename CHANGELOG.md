@@ -4,6 +4,16 @@ Each release's section below becomes its GitHub release notes, which WowUp
 shows as the changelog. Add a new `## vX.Y.Z` section at the top before
 tagging.
 
+## v1.1.0
+
+- Themes: **Minimal** (the original look), **Classic WoW** (navy tooltip,
+  silver border) and **WoW Forever** (warm dark panel, gold trim).
+- Pick the font: the game's fonts or any LibSharedMedia font.
+- Separate name and message font sizes; toasts grow to fit bigger text.
+- New `/gt theme` and `/gt font` commands.
+- Settings window reorganized into two columns: Behavior, and Appearance +
+  Sound.
+
 ## v1.0.1
 
 No changes to the addon itself.

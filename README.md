@@ -61,7 +61,7 @@ update, repeat steps 2–3 with the newer zip (your settings are kept).
 2. In game, type `/gt test` to see a sample toast.
 3. Type `/gt unlock`, drag the green box to where you want toasts to appear,
    then type `/gt lock`.
-4. Type `/gt` to open settings and pick your sound.
+4. Type `/gt` to open settings and pick your theme, font and sound.
 
 That's it. Guild messages from other players now pop up as toasts.
 
@@ -88,6 +88,27 @@ seconds.
 
 The position is saved. `/gt reset` puts it back in the default spot near the
 top of the screen.
+
+### Themes and fonts
+
+Open `/gt` and use the **Appearance** rows. Click **<** or **>** to switch,
+and **Test** to see a sample toast. Toasts already on screen change right
+away.
+
+| Theme | Look |
+| --- | --- |
+| **Minimal** (default) | Flat dark panel, thin black border, a colored strip in the chat's color |
+| **Classic WoW** | The classic tooltip: navy panel, silver tooltip border |
+| **WoW Forever** | Classic art with a modern finish: warm dark panel, gold trim, a thin gold line under the name |
+
+- **Font:** Friz Quadrata (the game's default), Arial Narrow, Skurri,
+  Morpheus, plus every font from **LibSharedMedia** if one of your other
+  addons includes it.
+- **Name size** (8–24) and **Message size** (8–20) are separate. Toasts grow
+  taller to fit bigger text.
+
+You can also type `/gt theme forever` or `/gt font arial`. Names can be
+shortened, and leaving the name off lists the options.
 
 ### Changing the sound
 
@@ -118,6 +139,8 @@ that path as the custom sound.
 | `/gt test` | Show a sample toast |
 | `/gt unlock` / `/gt lock` | Show / hide the draggable anchor |
 | `/gt reset` | Reset the position |
+| `/gt theme <name>` | Switch theme: `minimal`, `classic` or `forever` |
+| `/gt font <name>` | Switch font, e.g. `arial`, `morpheus` (no name lists them) |
 | `/gt sound` | Show the current sound |
 | `/gt sound <ID or file path>` | Use a custom sound |
 | `/gt sound off` / `/gt sound on` | Mute / unmute |
@@ -126,7 +149,8 @@ that path as the custom sound.
 
 ## Settings
 
-All of these are in the `/gt` window. Settings are saved for your whole
+All of these are in the `/gt` window: **Behavior** on the left,
+**Appearance** and **Sound** on the right. Settings are saved for your whole
 account.
 
 | Setting | Default | What it does |
@@ -140,6 +164,9 @@ account.
 | Seconds on screen | 6 | 2–30 seconds |
 | Max toasts | 4 | 1–10 toasts at once; the oldest goes first |
 | Scale | 1.0 | 0.5–2.0 |
+| Theme | Minimal | See [Themes and fonts](#themes-and-fonts) |
+| Font | Friz Quadrata | Any built-in or LibSharedMedia font |
+| Name size / Message size | 12 / 11 | 8–24 / 8–20 |
 | Sound / Channel / Custom sound | Whisper / Master | See [Changing the sound](#changing-the-sound) |
 
 ## Troubleshooting

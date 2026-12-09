@@ -22,10 +22,13 @@ local DEFAULTS = {
     officer      = false,  -- also toast officer chat
     showOwn      = false,  -- toast your own guild messages
     hideInCombat = false,
+    theme        = "minimal", -- see THEMES
+    font         = "Fonts\\FRIZQT__.TTF", -- see BUILTIN_FONTS, or "lsm:<name>"
+    nameSize     = 12,
+    messageSize  = 11,
 }
 
 local TOAST_WIDTH   = 300
-local TOAST_HEIGHT  = 54
 local SPACING       = 6
 local FADE_IN       = 0.15
 local FADE_OUT      = 0.6
@@ -151,11 +154,116 @@ local function PlayChoice(key)
 end
 
 ---------------------------------------------------------------------------
+-- Themes and fonts
+---------------------------------------------------------------------------
+
+local WHITE    = "Interface\\Buttons\\WHITE8X8"
+local TIP_BG   = "Interface\\Tooltips\\UI-Tooltip-Background"
+local TIP_EDGE = "Interface\\Tooltips\\UI-Tooltip-Border"
+
+-- pad:        space between the toast's edge and its contents
+-- accent:     colored strip down the left edge (in the chat type's color)
+-- divider:    color of a thin line under the name, or false
+-- titleColor: name color when the sender's class is unknown
+-- tagColor:   color of the "Guild"/"Officer" tag; nil = chat type's color
+local THEMES = {
+    {
+        key = "minimal", name = "Minimal",
+        backdrop = { bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 },
+        bg = { 0.05, 0.05, 0.07, 0.92 }, border = { 0, 0, 0, 1 },
+        pad = 9, accent = true, divider = false,
+        titleColor = { 1, 0.82, 0 }, bodyColor = { 1, 1, 1 }, tagColor = nil,
+    },
+    {
+        -- The classic tooltip: navy panel, silver border.
+        key = "classic", name = "Classic WoW",
+        backdrop = { bgFile = TIP_BG, edgeFile = TIP_EDGE, edgeSize = 16,
+                     insets = { left = 4, right = 4, top = 4, bottom = 4 } },
+        bg = { 0.09, 0.09, 0.19, 0.95 }, border = { 1, 1, 1, 1 },
+        pad = 11, accent = false, divider = false,
+        titleColor = { 1, 0.82, 0 }, bodyColor = { 1, 1, 1 }, tagColor = { 0.6, 0.6, 0.6 },
+    },
+    {
+        -- Classic art with a modern finish: warm dark panel, gold trim.
+        key = "forever", name = "WoW Forever",
+        backdrop = { bgFile = TIP_BG, edgeFile = TIP_EDGE, edgeSize = 14,
+                     insets = { left = 4, right = 4, top = 4, bottom = 4 } },
+        bg = { 0.08, 0.06, 0.04, 0.94 }, border = { 0.85, 0.68, 0.32, 1 },
+        pad = 11, accent = false, divider = { 0.85, 0.68, 0.32, 0.35 },
+        titleColor = { 1, 0.82, 0 }, bodyColor = { 0.95, 0.9, 0.78 }, tagColor = { 0.85, 0.68, 0.32 },
+    },
+}
+
+local BUILTIN_FONTS = {
+    { key = "Fonts\\FRIZQT__.TTF", name = "Friz Quadrata" },
+    { key = "Fonts\\ARIALN.TTF",   name = "Arial Narrow" },
+    { key = "Fonts\\skurri.ttf",   name = "Skurri" },
+    { key = "Fonts\\MORPHEUS.TTF", name = "Morpheus" },
+}
+local DEFAULT_FONT = "Fonts\\FRIZQT__.TTF"
+
+local function GetTheme()
+    for _, th in ipairs(THEMES) do
+        if th.key == db.theme then return th end
+    end
+    return THEMES[1]
+end
+
+local function ThemeOptions()
+    local list = {}
+    for _, th in ipairs(THEMES) do list[#list + 1] = { key = th.key, name = th.name } end
+    return list
+end
+
+local function FontOptions()
+    local list = {}
+    for _, f in ipairs(BUILTIN_FONTS) do list[#list + 1] = { key = f.key, name = f.name } end
+    local lsm = GetLSM()
+    if lsm then
+        local seen = {}
+        for _, f in ipairs(BUILTIN_FONTS) do seen[f.name] = true end
+        for _, name in ipairs(lsm:List("font")) do
+            if not seen[name] then list[#list + 1] = { key = "lsm:" .. name, name = name } end
+        end
+    end
+    return list
+end
+
+local function ResolveFont(key)
+    local lsmName = key and key:match("^lsm:(.+)$")
+    if lsmName then
+        local lsm = GetLSM()
+        return (lsm and lsm:Fetch("font", lsmName, true)) or DEFAULT_FONT
+    end
+    return key or DEFAULT_FONT
+end
+
+-- Sets a font, falling back to the default font if the file can't be used
+-- (a missing font would otherwise make the text invisible).
+local function SetFontSafe(fs, path, size)
+    if not fs:SetFont(path, size, "") then
+        fs:SetFont(DEFAULT_FONT, size, "")
+    end
+    fs:SetShadowOffset(1, -1)
+    fs:SetShadowColor(0, 0, 0, 1)
+end
+
+local ICON_SIZE = 28
+local LINE_GAP  = 4
+
+-- Tall enough for the name plus two lines of message at the current sizes.
+local function ToastHeight()
+    local th = GetTheme()
+    local content = db.nameSize + LINE_GAP + 2 * (db.messageSize + 2)
+    return math.floor(math.max(ICON_SIZE, content) + th.pad * 2 + 0.5)
+end
+
+---------------------------------------------------------------------------
 -- Anchor (what you drag to position the toasts)
 ---------------------------------------------------------------------------
 
 local anchor = CreateFrame("Frame", "GuildToastAnchor", UIParent)
-anchor:SetSize(TOAST_WIDTH, TOAST_HEIGHT)
+anchor:SetSize(TOAST_WIDTH, 58)
 anchor:SetFrameStrata("HIGH")
 anchor:SetClampedToScreen(true)
 anchor:SetMovable(true)
@@ -198,8 +306,9 @@ end)
 local Release -- forward declaration
 
 local function Layout()
+    local height = ToastHeight()
     for i, t in ipairs(active) do
-        local offset = (i - 1) * (TOAST_HEIGHT + SPACING)
+        local offset = (i - 1) * (height + SPACING)
         t:ClearAllPoints()
         if db.growUp then
             t:SetPoint("BOTTOM", anchor, "BOTTOM", 0, offset)
@@ -266,12 +375,49 @@ local function Toast_OnClick(self, button)
     Release(self)
 end
 
+-- Applies the current theme, font and sizes to one toast.
+local function ApplyStyle(t)
+    local th = GetTheme()
+    local pad = th.pad
+    local font = ResolveFont(db.font)
+
+    t:SetSize(TOAST_WIDTH, ToastHeight())
+    t:SetBackdrop(th.backdrop)
+    t:SetBackdropColor(unpack(th.bg))
+    t:SetBackdropBorderColor(unpack(th.border))
+
+    t.accent:SetShown(th.accent)
+
+    local iconLeft = pad + (th.accent and 3 or 0)
+    t.icon:ClearAllPoints()
+    t.icon:SetPoint("LEFT", iconLeft, 0)
+
+    SetFontSafe(t.tag, font, math.max(8, db.messageSize - 1))
+    t.tag:ClearAllPoints()
+    t.tag:SetPoint("TOPRIGHT", -pad, -pad)
+
+    SetFontSafe(t.title, font, db.nameSize)
+    t.title:ClearAllPoints()
+    t.title:SetPoint("TOPLEFT", iconLeft + ICON_SIZE + 8, -pad)
+    t.title:SetPoint("RIGHT", t.tag, "LEFT", -6, 0)
+
+    t.divider:SetShown(th.divider and true or false)
+    if th.divider then
+        t.divider:SetColorTexture(unpack(th.divider))
+        t.divider:ClearAllPoints()
+        t.divider:SetPoint("TOPLEFT", t.title, "BOTTOMLEFT", 0, -(LINE_GAP / 2))
+        t.divider:SetPoint("RIGHT", t, "RIGHT", -pad, 0)
+    end
+
+    SetFontSafe(t.body, font, db.messageSize)
+    t.body:SetTextColor(unpack(th.bodyColor))
+    t.body:ClearAllPoints()
+    t.body:SetPoint("TOPLEFT", t.title, "BOTTOMLEFT", 0, -LINE_GAP)
+    t.body:SetPoint("RIGHT", t, "RIGHT", -pad, 0)
+end
+
 local function CreateToast()
     local t = CreateFrame("Button", nil, anchor, "BackdropTemplate")
-    t:SetSize(TOAST_WIDTH, TOAST_HEIGHT)
-    t:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    t:SetBackdropColor(0.05, 0.05, 0.07, 0.92)
-    t:SetBackdropBorderColor(0, 0, 0, 1)
     t:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
     t.accent = t:CreateTexture(nil, "ARTWORK")
@@ -280,26 +426,25 @@ local function CreateToast()
     t.accent:SetWidth(3)
 
     t.icon = t:CreateTexture(nil, "ARTWORK")
-    t.icon:SetSize(28, 28)
-    t.icon:SetPoint("LEFT", 12, 0)
+    t.icon:SetSize(ICON_SIZE, ICON_SIZE)
     t.icon:SetTexture(ICON)
 
-    t.tag = t:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    t.tag:SetPoint("TOPRIGHT", -8, -8)
+    t.tag = t:CreateFontString(nil, "OVERLAY")
 
-    t.title = t:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    t.title:SetPoint("TOPLEFT", t.icon, "TOPRIGHT", 8, 4)
-    t.title:SetPoint("RIGHT", t.tag, "LEFT", -6, 0)
+    t.title = t:CreateFontString(nil, "OVERLAY")
     t.title:SetJustifyH("LEFT")
     t.title:SetWordWrap(false)
 
-    t.body = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    t.body:SetPoint("TOPLEFT", t.title, "BOTTOMLEFT", 0, -3)
-    t.body:SetPoint("RIGHT", t, "RIGHT", -10, 0)
+    t.divider = t:CreateTexture(nil, "ARTWORK")
+    t.divider:SetHeight(1)
+
+    t.body = t:CreateFontString(nil, "OVERLAY")
     t.body:SetJustifyH("LEFT")
     t.body:SetJustifyV("TOP")
     t.body:SetWordWrap(true)
     if t.body.SetMaxLines then t.body:SetMaxLines(2) end
+
+    ApplyStyle(t)
 
     t:SetScript("OnUpdate", Toast_OnUpdate)
     t:SetScript("OnEnter", Toast_OnEnter)
@@ -325,6 +470,14 @@ Release = function(t)
     Layout()
 end
 
+-- Restyles every toast (on screen and pooled) after a look setting changes.
+local function ApplyStyleAll()
+    anchor:SetHeight(ToastHeight())
+    for _, t in ipairs(active) do ApplyStyle(t) end
+    for _, t in ipairs(pool) do ApplyStyle(t) end
+    Layout()
+end
+
 local function ShowToast(sender, text, guid, chatType)
     local t = table.remove(pool) or CreateToast()
 
@@ -336,7 +489,11 @@ local function ShowToast(sender, text, guid, chatType)
         local name = (Ambiguate and sender) and Ambiguate(sender, "short") or sender or "?"
         t.title:SetText(name)
         local r, g, b = ClassColorFromGUID(guid)
-        t.title:SetTextColor(r or 1, g or 0.82, b or 0)
+        if r then
+            t.title:SetTextColor(r, g, b)
+        else
+            t.title:SetTextColor(unpack(GetTheme().titleColor))
+        end
     end
 
     t.body:SetText(text)
@@ -345,7 +502,12 @@ local function ShowToast(sender, text, guid, chatType)
     local r, g, b = ChatColor(chatType)
     t.accent:SetColorTexture(r, g, b, 1)
     t.tag:SetText(chatType == "OFFICER" and "Officer" or "Guild")
-    t.tag:SetTextColor(r, g, b)
+    local tagColor = GetTheme().tagColor
+    if tagColor then
+        t.tag:SetTextColor(unpack(tagColor))
+    else
+        t.tag:SetTextColor(r, g, b)
+    end
     t.chatCmd = (chatType == "OFFICER") and "/o " or "/g "
 
     t.age, t.remaining = 0, db.duration
@@ -461,7 +623,7 @@ local function MakeStepper(parent, label, key, y, minV, maxV, step, fmt, onChang
 end
 
 -- "<  value  >" picker. getOptions() returns { {key=, name=}, ... }.
-local function MakeCycler(parent, label, y, getOptions, getKey, setKey, preview)
+local function MakeCycler(parent, label, y, getOptions, getKey, setKey, preview, previewLabel)
     local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     fs:SetPoint("TOPLEFT", 20, y)
     fs:SetText(label)
@@ -471,7 +633,7 @@ local function MakeCycler(parent, label, y, getOptions, getKey, setKey, preview)
         play = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
         play:SetSize(44, 22)
         play:SetPoint("TOPRIGHT", -16, y + 4)
-        play:SetText("Play")
+        play:SetText(previewLabel or "Play")
         play:SetScript("OnClick", preview)
     end
 
@@ -519,9 +681,20 @@ local function MakeCycler(parent, label, y, getOptions, getKey, setKey, preview)
     return ctl
 end
 
+local function MakeHeader(parent, text, y)
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    fs:SetPoint("TOPLEFT", 16, y)
+    fs:SetText(text)
+    local line = parent:CreateTexture(nil, "ARTWORK")
+    line:SetColorTexture(1, 0.82, 0, 0.25)
+    line:SetHeight(1)
+    line:SetPoint("LEFT", fs, "RIGHT", 8, 0)
+    line:SetPoint("RIGHT", parent, "RIGHT", -16, 0)
+end
+
 local function BuildConfig()
     local f = CreateFrame("Frame", "GuildToastConfig", UIParent, "BackdropTemplate")
-    f:SetSize(300, 520)
+    f:SetSize(600, 380)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -539,39 +712,68 @@ local function BuildConfig()
     title:SetPoint("TOP", 0, -12)
     title:SetText("GuildToast")
 
+    -- Two 300px columns; each control positions itself inside its column.
+    local left = CreateFrame("Frame", nil, f)
+    left:SetPoint("TOPLEFT")
+    left:SetSize(300, 330)
+    local right = CreateFrame("Frame", nil, f)
+    right:SetPoint("TOPLEFT", 300, 0)
+    right:SetSize(300, 330)
+    local split = f:CreateTexture(nil, "ARTWORK")
+    split:SetColorTexture(1, 1, 1, 0.08)
+    split:SetWidth(1)
+    split:SetPoint("TOP", 0, -40)
+    split:SetPoint("BOTTOM", 0, 52)
+
     local controls = {}
-    local y = -40
     local function add(ctl) controls[#controls + 1] = ctl end
 
-    add(MakeCheck(f, "Enabled", "enabled", y)); y = y - 26
-    add(MakeCheck(f, "Play a sound", "sound", y)); y = y - 26
-    add(MakeCheck(f, "Include officer chat", "officer", y)); y = y - 26
-    add(MakeCheck(f, "Show my own messages", "showOwn", y)); y = y - 26
-    add(MakeCheck(f, "Hide during combat", "hideInCombat", y)); y = y - 26
-    add(MakeCheck(f, "Stack new toasts upward", "growUp", y, Layout)); y = y - 38
-
-    add(MakeStepper(f, "Seconds on screen", "duration", y, 2, 30, 1, "%d")); y = y - 30
-    add(MakeStepper(f, "Max toasts", "maxToasts", y, 1, 10, 1, "%d", function()
+    -- Left column: behavior
+    local y = -40
+    MakeHeader(left, "Behavior", y); y = y - 22
+    add(MakeCheck(left, "Enabled", "enabled", y)); y = y - 26
+    add(MakeCheck(left, "Play a sound", "sound", y)); y = y - 26
+    add(MakeCheck(left, "Include officer chat", "officer", y)); y = y - 26
+    add(MakeCheck(left, "Show my own messages", "showOwn", y)); y = y - 26
+    add(MakeCheck(left, "Hide during combat", "hideInCombat", y)); y = y - 26
+    add(MakeCheck(left, "Stack new toasts upward", "growUp", y, Layout)); y = y - 38
+    add(MakeStepper(left, "Seconds on screen", "duration", y, 2, 30, 1, "%d")); y = y - 30
+    add(MakeStepper(left, "Max toasts", "maxToasts", y, 1, 10, 1, "%d", function()
         while #active > db.maxToasts do Release(active[#active]) end
     end)); y = y - 30
-    add(MakeStepper(f, "Scale", "scale", y, 0.5, 2, 0.1, "%.1f", ApplyPosition)); y = y - 40
+    add(MakeStepper(left, "Scale", "scale", y, 0.5, 2, 0.1, "%.1f", ApplyPosition))
 
+    -- Right column: appearance and sound
+    y = -40
+    MakeHeader(right, "Appearance", y); y = y - 26
+    add(MakeCycler(right, "Theme", y, ThemeOptions,
+        function() return db.theme end,
+        function(k) db.theme = k; ApplyStyleAll() end,
+        ShowTest, "Test")); y = y - 30
+    add(MakeCycler(right, "Font", y, FontOptions,
+        function() return db.font end,
+        function(k) db.font = k; ApplyStyleAll() end,
+        ShowTest, "Test")); y = y - 30
+    add(MakeStepper(right, "Name size", "nameSize", y, 8, 24, 1, "%d", ApplyStyleAll)); y = y - 30
+    add(MakeStepper(right, "Message size", "messageSize", y, 8, 20, 1, "%d", ApplyStyleAll)); y = y - 36
+
+    MakeHeader(right, "Sound", y); y = y - 26
     local function preview() PlayChoice(db.soundChoice) end
-    add(MakeCycler(f, "Sound", y, SoundOptions,
+    add(MakeCycler(right, "Sound", y, SoundOptions,
         function() return db.soundChoice end,
         function(k) db.soundChoice = k end,
         preview)); y = y - 30
-    add(MakeCycler(f, "Channel", y, ChannelOptions,
+    add(MakeCycler(right, "Channel", y, ChannelOptions,
         function() return db.soundChannel end,
         function(k) db.soundChannel = k end,
         preview)); y = y - 32
 
-    local customLabel = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local customLabel = right:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     customLabel:SetPoint("TOPLEFT", 20, y)
     customLabel:SetText("Custom sound (sound ID or file path):")
     y = y - 16
 
-    local input = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+    local input = CreateFrame("EditBox", nil, right, "InputBoxTemplate")
     input:SetSize(200, 20)
     input:SetPoint("TOPLEFT", 26, y)
     input:SetAutoFocus(false)
@@ -591,39 +793,28 @@ local function BuildConfig()
     input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     add({ Refresh = function() input:SetText(db.customSound or "") end })
 
-    local use = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    local use = CreateFrame("Button", nil, right, "UIPanelButtonTemplate")
     use:SetSize(44, 22)
     use:SetPoint("TOPRIGHT", -16, y + 1)
     use:SetText("Use")
     use:SetScript("OnClick", applyCustom)
-    y = y - 36
 
-    local move = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    move:SetSize(130, 24)
-    move:SetPoint("TOPLEFT", 16, y)
-    move:SetScript("OnClick", function() SetUnlocked(not unlocked) end)
-
-    local test = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    test:SetSize(130, 24)
-    test:SetPoint("TOPRIGHT", -16, y)
-    test:SetText("Test toast")
-    test:SetScript("OnClick", ShowTest)
-    y = y - 30
-
-    local reset = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    reset:SetSize(130, 24)
-    reset:SetPoint("TOPLEFT", 16, y)
-    reset:SetText("Reset position")
-    reset:SetScript("OnClick", function()
+    -- Bottom row of buttons, across both columns.
+    local function button(text, x, onClick)
+        local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        b:SetSize(132, 24)
+        b:SetPoint("BOTTOMLEFT", x, 16)
+        b:SetText(text)
+        b:SetScript("OnClick", onClick)
+        return b
+    end
+    local move = button("Move toasts", 16, function() SetUnlocked(not unlocked) end)
+    button("Test toast", 160, ShowTest)
+    button("Reset position", 304, function()
         db.point, db.relPoint, db.x, db.y = DEFAULTS.point, DEFAULTS.relPoint, DEFAULTS.x, DEFAULTS.y
         ApplyPosition()
     end)
-
-    local close = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    close:SetSize(130, 24)
-    close:SetPoint("TOPRIGHT", -16, y)
-    close:SetText("Close")
-    close:SetScript("OnClick", function() f:Hide() end)
+    button("Close", 452, function() f:Hide() end)
 
     f.Refresh = function()
         for _, c in ipairs(controls) do c:Refresh() end
@@ -652,10 +843,46 @@ end
 -- Slash commands
 ---------------------------------------------------------------------------
 
+-- Finds an option by key or name (case-insensitive), then by name prefix.
+local function FindOption(options, query)
+    local q = query:lower()
+    for _, o in ipairs(options) do
+        if o.key:lower() == q or o.name:lower() == q then return o end
+    end
+    for _, o in ipairs(options) do
+        if o.name:lower():sub(1, #q) == q then return o end
+    end
+end
+
+local function OptionNames(options)
+    local names = {}
+    for _, o in ipairs(options) do names[#names + 1] = o.name end
+    return table.concat(names, ", ")
+end
+
+-- /gt theme <name> and /gt font <name>
+local function PickByCommand(label, value, options, key)
+    if value == "" then
+        local current = FindOption(options, db[key])
+        Print(label .. ": " .. (current and current.name or db[key]) .. ". Options: " .. OptionNames(options))
+        return
+    end
+    local o = FindOption(options, value)
+    if not o then
+        Print("No " .. label:lower() .. " called '" .. value .. "'. Options: " .. OptionNames(options))
+        return
+    end
+    db[key] = o.key
+    ApplyStyleAll()
+    ShowTest()
+    Print(label .. " set to " .. o.name .. ".")
+end
+
 SLASH_GUILDTOAST1 = "/gt"
 SLASH_GUILDTOAST2 = "/guildtoast"
 SlashCmdList.GUILDTOAST = function(msg)
     local cmd = (msg or ""):lower():match("^%s*(%S*)")
+    local rest = Trim((msg or ""):match("^%s*%S+(.*)$"))
     if cmd == "" or cmd == "config" or cmd == "options" then
         ToggleConfig()
     elseif cmd == "unlock" or cmd == "move" then
@@ -664,8 +891,14 @@ SlashCmdList.GUILDTOAST = function(msg)
         SetUnlocked(false)
     elseif cmd == "test" then
         ShowTest()
+    elseif cmd == "theme" then
+        PickByCommand("Theme", rest, ThemeOptions(), "theme")
+        RefreshConfig()
+    elseif cmd == "font" then
+        PickByCommand("Font", rest, FontOptions(), "font")
+        RefreshConfig()
     elseif cmd == "sound" then
-        local value = Trim((msg or ""):match("^%s*%S+(.*)$"))
+        local value = rest
         if value == "" then
             Print("Sound: " .. (db.sound and SoundName(db.soundChoice) or "off")
                 .. ". Pick one in /gt, or use /gt sound <sound ID or file path> | off | on")
@@ -686,7 +919,8 @@ SlashCmdList.GUILDTOAST = function(msg)
         ApplyPosition()
         Print("Position reset.")
     else
-        Print("/gt (settings), /gt unlock, /gt lock, /gt test, /gt reset, /gt sound <ID|path|on|off>")
+        Print("/gt (settings), /gt unlock, /gt lock, /gt test, /gt reset, "
+            .. "/gt theme <name>, /gt font <name>, /gt sound <ID|path|on|off>")
     end
 end
 
@@ -709,6 +943,7 @@ events:SetScript("OnEvent", function(_, event, ...)
             if db[k] == nil then db[k] = v end
         end
         ApplyPosition()
+        ApplyStyleAll()
         events:UnregisterEvent("ADDON_LOADED")
         return
     end
