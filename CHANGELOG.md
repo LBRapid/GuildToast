@@ -4,6 +4,16 @@ Each release's section below becomes its GitHub release notes, which WowUp
 shows as the changelog. Add a new `## vX.Y.Z` section at the top before
 tagging.
 
+## v1.2.0
+
+- Unread counter: a small "3 unread guild messages" counter at the start of
+  the toast stack, styled to match your theme. Messages keep counting while
+  toasts are hidden in combat.
+- Left-click it to open guild chat, or Whisper Messenger if it's installed.
+  Right-click, `/gt read`, or sending a guild message yourself marks
+  everything read.
+- New settings: **Show unread counter** and **Open in Whisper Messenger**.
+
 ## v1.1.0
 
 - Themes: **Minimal** (the original look), **Classic WoW** (navy tooltip,

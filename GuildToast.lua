@@ -26,6 +26,8 @@ local DEFAULTS = {
     font         = "Fonts\\FRIZQT__.TTF", -- see BUILTIN_FONTS, or "lsm:<name>"
     nameSize     = 12,
     messageSize  = 11,
+    showUnread   = true,   -- unread guild message counter at the start of the stack
+    openInWM     = true,   -- clicking the counter opens Whisper Messenger if installed
 }
 
 local TOAST_WIDTH   = 300
@@ -37,6 +39,8 @@ local ICON          = "Interface\\FriendsFrame\\UI-Toast-ChatInviteIcon"
 local db
 local unlocked = false
 local active, pool = {}, {}
+local unread = 0       -- guild messages since you last read guild chat
+local inCombat = false -- tracked from events; InCombatLockdown() lags PLAYER_REGEN_DISABLED
 local lastSound = -math.huge
 
 ---------------------------------------------------------------------------
@@ -72,6 +76,29 @@ end
 local function OpenChat(cmd)
     local open = ChatFrame_OpenChat or (ChatFrameUtil and ChatFrameUtil.OpenChat)
     if open then pcall(open, cmd) end
+end
+
+local function InCombat()
+    return inCombat or (InCombatLockdown and InCombatLockdown()) or false
+end
+
+-- Whisper Messenger (optional). Its public API can only open whisper
+-- conversations, not its guild conversation, so we open its window and you
+-- pick Groups > Guild there.
+local function IsWhisperMessengerLoaded()
+    return SlashCmdList ~= nil and type(SlashCmdList.WHISPERMESSENGER) == "function"
+end
+
+local function OpenGuildChat()
+    if db.openInWM and IsWhisperMessengerLoaded() then
+        local win = _G.WhisperMessengerWindow
+        -- /wmsg toggles the window, so only call it when it isn't open yet.
+        if not (win and win.IsShown and win:IsShown()) then
+            pcall(SlashCmdList.WHISPERMESSENGER, "")
+        end
+        return
+    end
+    OpenChat("/g ")
 end
 
 local function Trim(s)
@@ -470,12 +497,114 @@ Release = function(t)
     Layout()
 end
 
+---------------------------------------------------------------------------
+-- Unread counter
+---------------------------------------------------------------------------
+
+-- A small pill at the start of the stack: above the first toast, or below it
+-- when toasts stack upward. Counts guild messages until you click it, or
+-- send a guild message yourself.
+local badge = CreateFrame("Button", "GuildToastUnread", anchor, "BackdropTemplate")
+badge:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+badge:RegisterForDrag("LeftButton")
+badge:Hide()
+badge.icon = badge:CreateTexture(nil, "ARTWORK")
+badge.icon:SetSize(14, 14)
+badge.icon:SetTexture(ICON)
+badge.text = badge:CreateFontString(nil, "OVERLAY")
+badge.text:SetPoint("LEFT", badge.icon, "RIGHT", 5, 0)
+badge.text:SetWordWrap(false)
+
+local function BadgePad()
+    return (GetTheme().backdrop.edgeSize > 1) and 9 or 7
+end
+
+local function ApplyBadgeStyle()
+    local th = GetTheme()
+    local tooltipEdge = th.backdrop.edgeSize > 1
+    badge:SetBackdrop({
+        bgFile = th.backdrop.bgFile,
+        edgeFile = th.backdrop.edgeFile,
+        edgeSize = tooltipEdge and 12 or 1,
+        insets = tooltipEdge and { left = 3, right = 3, top = 3, bottom = 3 } or nil,
+    })
+    badge:SetBackdropColor(unpack(th.bg))
+    badge:SetBackdropBorderColor(unpack(th.border))
+    local size = math.max(9, db.messageSize)
+    SetFontSafe(badge.text, ResolveFont(db.font), size)
+    badge.text:SetTextColor(unpack(th.titleColor))
+    badge:SetHeight(math.max(22, size + 12))
+    badge.icon:ClearAllPoints()
+    badge.icon:SetPoint("LEFT", BadgePad(), 0)
+end
+
+local function UpdateBadge()
+    if not db then return end
+    local show = db.enabled and db.showUnread and (unread > 0 or unlocked)
+        and not (db.hideInCombat and InCombat())
+    if not show then
+        badge:Hide()
+        return
+    end
+
+    if unread == 1 then
+        badge.text:SetText("1 unread guild message")
+    elseif unread > 1 then
+        badge.text:SetText(unread .. " unread guild messages")
+    else
+        badge.text:SetText("Unread counter") -- sample while moving the toasts
+    end
+    local pad = BadgePad()
+    badge:SetWidth(pad + 14 + 5 + (badge.text:GetStringWidth() or 0) + pad + 2)
+
+    badge:ClearAllPoints()
+    if db.growUp then
+        badge:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -SPACING)
+    else
+        badge:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", 0, SPACING)
+    end
+    badge:Show()
+end
+
+local function AddUnread()
+    unread = unread + 1
+    UpdateBadge()
+end
+
+local function MarkRead()
+    unread = 0
+    UpdateBadge()
+end
+
+badge:SetScript("OnClick", function(self, button)
+    if self.dragging or (self.dragEnd and GetTime() - self.dragEnd < 0.3) then return end
+    if button == "LeftButton" then OpenGuildChat() end
+    MarkRead()
+end)
+badge:SetScript("OnDragStart", Toast_OnDragStart)
+badge:SetScript("OnDragStop", Toast_OnDragStop)
+badge:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Guild chat", 1, 0.82, 0)
+    if db.openInWM and IsWhisperMessengerLoaded() then
+        GameTooltip:AddLine("Left-click: open Whisper Messenger (Groups > Guild)", 0.8, 0.8, 0.8)
+    else
+        GameTooltip:AddLine("Left-click: open guild chat", 0.8, 0.8, 0.8)
+    end
+    GameTooltip:AddLine("Right-click: mark as read", 0.8, 0.8, 0.8)
+    GameTooltip:AddLine("Shift-drag: move", 0.8, 0.8, 0.8)
+    GameTooltip:Show()
+end)
+badge:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
 -- Restyles every toast (on screen and pooled) after a look setting changes.
 local function ApplyStyleAll()
     anchor:SetHeight(ToastHeight())
     for _, t in ipairs(active) do ApplyStyle(t) end
     for _, t in ipairs(pool) do ApplyStyle(t) end
     Layout()
+    ApplyBadgeStyle()
+    UpdateBadge()
 end
 
 local function ShowToast(sender, text, guid, chatType)
@@ -565,6 +694,7 @@ local function SetUnlocked(state)
     else
         Print("Anchor locked.")
     end
+    UpdateBadge()
     if RefreshConfig then RefreshConfig() end
 end
 
@@ -694,7 +824,7 @@ end
 
 local function BuildConfig()
     local f = CreateFrame("Frame", "GuildToastConfig", UIParent, "BackdropTemplate")
-    f:SetSize(600, 380)
+    f:SetSize(600, 432)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -715,10 +845,10 @@ local function BuildConfig()
     -- Two 300px columns; each control positions itself inside its column.
     local left = CreateFrame("Frame", nil, f)
     left:SetPoint("TOPLEFT")
-    left:SetSize(300, 330)
+    left:SetSize(300, 382)
     local right = CreateFrame("Frame", nil, f)
     right:SetPoint("TOPLEFT", 300, 0)
-    right:SetSize(300, 330)
+    right:SetSize(300, 382)
     local split = f:CreateTexture(nil, "ARTWORK")
     split:SetColorTexture(1, 1, 1, 0.08)
     split:SetWidth(1)
@@ -731,12 +861,18 @@ local function BuildConfig()
     -- Left column: behavior
     local y = -40
     MakeHeader(left, "Behavior", y); y = y - 22
-    add(MakeCheck(left, "Enabled", "enabled", y)); y = y - 26
+    add(MakeCheck(left, "Enabled", "enabled", y, UpdateBadge)); y = y - 26
     add(MakeCheck(left, "Play a sound", "sound", y)); y = y - 26
     add(MakeCheck(left, "Include officer chat", "officer", y)); y = y - 26
     add(MakeCheck(left, "Show my own messages", "showOwn", y)); y = y - 26
-    add(MakeCheck(left, "Hide during combat", "hideInCombat", y)); y = y - 26
-    add(MakeCheck(left, "Stack new toasts upward", "growUp", y, Layout)); y = y - 38
+    add(MakeCheck(left, "Hide during combat", "hideInCombat", y, UpdateBadge)); y = y - 26
+    add(MakeCheck(left, "Stack new toasts upward", "growUp", y, function()
+        Layout()
+        UpdateBadge()
+    end)); y = y - 26
+    add(MakeCheck(left, "Show unread counter", "showUnread", y, UpdateBadge)); y = y - 26
+    add(MakeCheck(left, "Open in Whisper Messenger"
+        .. (IsWhisperMessengerLoaded() and "" or " |cff808080(not installed)|r"), "openInWM", y)); y = y - 38
     add(MakeStepper(left, "Seconds on screen", "duration", y, 2, 30, 1, "%d")); y = y - 30
     add(MakeStepper(left, "Max toasts", "maxToasts", y, 1, 10, 1, "%d", function()
         while #active > db.maxToasts do Release(active[#active]) end
@@ -891,6 +1027,9 @@ SlashCmdList.GUILDTOAST = function(msg)
         SetUnlocked(false)
     elseif cmd == "test" then
         ShowTest()
+    elseif cmd == "read" or cmd == "clear" then
+        MarkRead()
+        Print("Guild chat marked as read.")
     elseif cmd == "theme" then
         PickByCommand("Theme", rest, ThemeOptions(), "theme")
         RefreshConfig()
@@ -919,7 +1058,7 @@ SlashCmdList.GUILDTOAST = function(msg)
         ApplyPosition()
         Print("Position reset.")
     else
-        Print("/gt (settings), /gt unlock, /gt lock, /gt test, /gt reset, "
+        Print("/gt (settings), /gt unlock, /gt lock, /gt test, /gt reset, /gt read, "
             .. "/gt theme <name>, /gt font <name>, /gt sound <ID|path|on|off>")
     end
 end
@@ -933,6 +1072,7 @@ events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("CHAT_MSG_GUILD")
 events:RegisterEvent("CHAT_MSG_OFFICER")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
+events:RegisterEvent("PLAYER_REGEN_ENABLED")
 
 events:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" then
@@ -942,6 +1082,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         for k, v in pairs(DEFAULTS) do
             if db[k] == nil then db[k] = v end
         end
+        inCombat = (InCombatLockdown and InCombatLockdown()) and true or false
         ApplyPosition()
         ApplyStyleAll()
         events:UnregisterEvent("ADDON_LOADED")
@@ -951,14 +1092,19 @@ events:SetScript("OnEvent", function(_, event, ...)
     if not db then return end
 
     if event == "PLAYER_REGEN_DISABLED" then
+        inCombat = true
         if db.hideInCombat then
             while #active > 0 do Release(active[1]) end
         end
+        UpdateBadge()
+        return
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        inCombat = false
+        UpdateBadge() -- brings back the counter, with anything missed in combat
         return
     end
 
     if not db.enabled then return end
-    if db.hideInCombat and InCombatLockdown() then return end
 
     local chatType = (event == "CHAT_MSG_OFFICER") and "OFFICER" or "GUILD"
     if chatType == "OFFICER" and not db.officer then return end
@@ -967,7 +1113,16 @@ events:SetScript("OnEvent", function(_, event, ...)
     local guid = select(12, ...)
 
     if not IsSecret(text) and (text == nil or text == "") then return end
-    if not db.showOwn and IsOwnMessage(sender, guid) then return end
 
+    -- Talking in guild chat means you're caught up; anyone else's message
+    -- counts as unread, even while toasts are hidden in combat.
+    if IsOwnMessage(sender, guid) then
+        MarkRead()
+        if not db.showOwn then return end
+    else
+        AddUnread()
+    end
+
+    if db.hideInCombat and InCombat() then return end
     ShowToast(sender, text, guid, chatType)
 end)

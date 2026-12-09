@@ -80,6 +80,29 @@ seconds.
 | **Right-click** | Dismisses the toast |
 | **Shift-drag** | Moves the whole stack (works any time) |
 
+### Unread counter
+
+A small counter at the start of the stack shows how many guild messages
+came in since you last looked: **3 unread guild messages**. It sits above
+the first toast, or below it if you stack toasts upward. It matches your
+theme and font, and only appears when something is unread.
+
+- **Left-click** opens guild chat and marks everything read. If
+  [Whisper Messenger](https://www.curseforge.com/wow/addons/whisper-messenger)
+  is installed, it opens the messenger window instead. Whisper Messenger
+  doesn't let other addons pick a conversation, so choose **Groups → Guild**
+  there.
+- **Right-click** (or `/gt read`) marks everything read without opening
+  anything.
+- Sending a guild message yourself also marks everything read.
+- Messages keep counting while toasts are hidden in combat. With **Hide
+  during combat** on, the counter hides too, then comes back after combat
+  with everything you missed.
+- **Shift-drag** it to move the whole stack.
+
+Turn it off with **Show unread counter** in `/gt`. Untick **Open in Whisper
+Messenger** to always use regular guild chat.
+
 ### Moving the toasts
 
 - **Shift-drag** any toast, or
@@ -139,6 +162,7 @@ that path as the custom sound.
 | `/gt test` | Show a sample toast |
 | `/gt unlock` / `/gt lock` | Show / hide the draggable anchor |
 | `/gt reset` | Reset the position |
+| `/gt read` | Mark guild chat as read (clears the unread counter) |
 | `/gt theme <name>` | Switch theme: `minimal`, `classic` or `forever` |
 | `/gt font <name>` | Switch font, e.g. `arial`, `morpheus` (no name lists them) |
 | `/gt sound` | Show the current sound |
@@ -161,6 +185,8 @@ account.
 | Show my own messages | Off | Toast your own guild messages too |
 | Hide during combat | Off | No toasts while you're in combat |
 | Stack new toasts upward | Off | Grow the stack up instead of down |
+| Show unread counter | On | Count unread guild messages at the start of the stack |
+| Open in Whisper Messenger | On | Clicking the counter opens Whisper Messenger, if installed |
 | Seconds on screen | 6 | 2–30 seconds |
 | Max toasts | 4 | 1–10 toasts at once; the oldest goes first |
 | Scale | 1.0 | 0.5–2.0 |
