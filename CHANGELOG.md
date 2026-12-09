@@ -4,6 +4,15 @@ Each release's section below becomes its GitHub release notes, which WowUp
 shows as the changelog. Add a new `## vX.Y.Z` section at the top before
 tagging.
 
+## v1.0.1
+
+No changes to the addon itself.
+
+- New README with install steps for WowUp, the CurseForge app, and manual
+  installs, plus a full usage guide: moving the toasts, sounds, commands,
+  settings, and troubleshooting.
+- Release notes (shown as the changelog in WowUp) now come from this file.
+
 ## v1.0.0
 
 First release.
