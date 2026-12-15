@@ -73,6 +73,7 @@ function Methods.GetHeight(self) return self._h end
 function Methods.SetTexture(self, path) self._texture = path; self._atlas = nil end
 function Methods.SetAtlas(self, name) self._atlas = name; self._texture = nil; self._coords = nil end
 function Methods.SetTexCoord(self, ...) self._coords = { ... } end
+function Methods.SetHyperlinksEnabled(self, on) self._links = on end
 
 ---------------------------------------------------------------------------
 -- Fake game API
@@ -87,8 +88,19 @@ function CreateFrame(kind, name, parent, template)
 end
 
 UIParent = newObj("Frame")
+-- A tooltip that remembers its owner and lines, and can't show player links.
 GameTooltip = newObj("GameTooltip")
-function GameTooltip.IsOwned() return false end
+GameTooltip._lines = {}
+function GameTooltip.SetOwner(self, owner) self._owner = owner; self._lines = {}; self._link = nil end
+function GameTooltip.SetText(self, text) self._lines = { text } end
+function GameTooltip.AddLine(self, text) self._lines[#self._lines + 1] = text end
+function GameTooltip.Show(self) self._shown = true end
+function GameTooltip.Hide(self) self._shown = false; self._owner = nil end
+function GameTooltip.IsOwned(self, f) return self._owner == f end
+function GameTooltip.SetHyperlink(self, link)
+  if link:find("^player:") then error("no tooltip for player links") end
+  self._link = link
+end
 UISpecialFrames = {}
 tinsert = table.insert
 SlashCmdList = {}
@@ -103,6 +115,11 @@ function GetTime() return now end
 function PlaySound(id, ch) sounds = sounds + 1; lastSound = { "kit", id, ch } end
 function PlaySoundFile(path, ch) sounds = sounds + 1; lastSound = { "file", path, ch } end
 function IsShiftKeyDown() return shift end
+local ctrl = false
+function IsControlKeyDown() return ctrl end
+local invites, itemRefs = {}, {}
+C_PartyInfo = { InviteUnit = function(name) invites[#invites + 1] = name end }
+function SetItemRef(link) itemRefs[#itemRefs + 1] = link end
 function InCombatLockdown() return false end
 function ChatFrame_OpenChat(cmd) opened[#opened + 1] = cmd end
 function issecretvalue(v) return rawequal(v, SECRET) end
@@ -171,12 +188,16 @@ end
 local function toastWith(text)
   for _, t in ipairs(toasts()) do if t._shown and rawequal(t.body._text, text) then return t end end
 end
-local function hideAllToasts() for _, t in ipairs(toasts()) do t:Hide() end end
 local function tick(dt)
   now = now + dt
   for _, f in ipairs(frames) do
     if f._shown and f._scripts.OnUpdate then f._scripts.OnUpdate(f, dt) end
   end
+end
+-- Let every toast time out, so none are left to group new messages into.
+local function hideAllToasts()
+  for _, t in ipairs(toasts()) do t._mouse = false end
+  for _ = 1, 40 do tick(1) end
 end
 local function settingsButtons(filter)
   local l = {}
@@ -205,7 +226,7 @@ check(shownToasts() == 1, "own message ignored by default")
 officerMsg("secret plans", "Bob-Realm", "Player-1-BOB")
 check(shownToasts() == 1, "officer chat ignored by default")
 
-for i = 1, 6 do guildMsg("msg " .. i, "Al-Realm", "Player-1-AL") end
+for i = 1, 6 do guildMsg("msg " .. i, "P" .. i .. "-Realm", "Player-1-P" .. i) end
 check(shownToasts() == 4, "capped at 4 toasts")
 
 guildMsg(SECRET, SECRET, SECRET)
@@ -431,7 +452,7 @@ t = toastWith("icon test")
 check(t.icon._atlas == "classicon-mage", "class icon from the modern atlas")
 
 local savedCT = C_Texture; C_Texture = nil
-guildMsg("sheet test", "Bob-Realm", "Player-1-BOB")
+guildMsg("sheet test", "Cid-Realm", "Player-1-CID")
 t = toastWith("sheet test")
 check(t.icon._texture:find("UI%-CHARACTERCREATE%-CLASSES") and t.icon._coords[1] == 0.25,
   "falls back to the class icon sheet")
@@ -448,7 +469,7 @@ check(t and t.icon._texture:find("ChatInvite"), "hidden (secret) sender -> chat 
 
 local mageCoords = CLASS_ICON_TCOORDS.MAGE
 CLASS_ICON_TCOORDS.MAGE = nil; C_Texture = nil
-guildMsg("no icon for class", "Bob-Realm", "Player-1-BOB")
+guildMsg("no icon for class", "Dee-Realm", "Player-1-DEE")
 check(toastWith("no icon for class").icon._texture:find("ChatInvite"), "class with no icon -> chat bubble")
 CLASS_ICON_TCOORDS.MAGE = mageCoords; C_Texture = savedCT
 
@@ -476,5 +497,113 @@ check(cb and GuildToastDB.classIcons == false, "Show class icons checkbox turns 
 check(t.icon._texture and t.icon._texture:find("ChatInvite"), "toast on screen switches to the chat bubble")
 cb._checked = true; cb._scripts.OnClick(cb)
 check(GuildToastDB.classIcons and t.icon._atlas == "classicon-mage", "and back to the class icon")
+
+---------------------------------------------------------------------------
+-- Toast width
+---------------------------------------------------------------------------
+
+hideAllToasts()
+GuildToastDB.width = 420; SlashCmdList.GUILDTOAST("theme minimal")
+guildMsg("wide", "Bob-Realm", "Player-1-BOB")
+check(toastWith("wide")._w == 420 and GuildToastAnchor._w == 420, "toast width setting resizes toasts and anchor")
+for _, x in ipairs(toasts()) do assert(x._w == 420) end
+check(true, "spare toasts resized too")
+GuildToastDB.width = 300; SlashCmdList.GUILDTOAST("theme minimal")
+
+---------------------------------------------------------------------------
+-- Click actions
+---------------------------------------------------------------------------
+
+hideAllToasts()
+guildMsg("whisper me", "Bob-Realm", "Player-1-BOB")
+t = toastWith("whisper me")
+shift = true; t._scripts.OnClick(t, "LeftButton"); shift = false
+check(opened[#opened] == "/w Bob-Realm " and not t._shown, "Shift-click whispers the sender (with realm)")
+
+guildMsg("invite me", "Bob-Realm", "Player-1-BOB")
+t = toastWith("invite me")
+ctrl = true; t._scripts.OnClick(t, "LeftButton"); ctrl = false
+check(invites[#invites] == "Bob-Realm" and not t._shown, "Ctrl-click invites the sender")
+
+guildMsg(SECRET, SECRET, SECRET)
+t = toastWith(SECRET); before = #opened
+shift = true; t._scripts.OnClick(t, "LeftButton"); shift = false
+check(opened[#opened] == "/g " and #opened == before + 1, "hidden sender: Shift-click just replies in guild")
+
+guildMsg("tooltip", "Bob-Realm", "Player-1-BOB")
+t = toastWith("tooltip"); t._scripts.OnEnter(t)
+local tipText = table.concat(GameTooltip._lines, "\n")
+check(tipText:find("Shift%-click: whisper") and tipText:find("Ctrl%-click: invite"), "tooltip lists the new clicks")
+t._scripts.OnLeave(t)
+
+---------------------------------------------------------------------------
+-- Links
+---------------------------------------------------------------------------
+
+hideAllToasts()
+local itemLink = "item:19019::::::::60"
+guildMsg("look at [Thunderfury]", "Bob-Realm", "Player-1-BOB")
+t = toastWith("look at [Thunderfury]")
+check(t._links == true, "links are enabled on toasts")
+t._scripts.OnHyperlinkEnter(t, itemLink, "[Thunderfury]")
+check(GameTooltip._link == itemLink and GameTooltip._shown, "hovering a link shows its tooltip")
+t._scripts.OnHyperlinkClick(t, itemLink, "[Thunderfury]", "LeftButton")
+before = #opened
+t._scripts.OnClick(t, "LeftButton")
+check(itemRefs[#itemRefs] == itemLink, "clicking a link opens it like in chat")
+check(t._shown and #opened == before, "clicking a link doesn't also reply or dismiss")
+t._mouse = true
+t._scripts.OnHyperlinkLeave(t)
+check(t.overLink == nil and GameTooltip._lines[1] == "look at [Thunderfury]", "leaving the link brings back the message tooltip")
+t._mouse = false
+t._scripts.OnHyperlinkEnter(t, "player:Bob", "[Bob]")
+check(not GameTooltip._shown, "links without a tooltip don't error")
+t._scripts.OnHyperlinkLeave(t)
+
+---------------------------------------------------------------------------
+-- Grouping
+---------------------------------------------------------------------------
+
+hideAllToasts()
+guildMsg("first", "Bob-Realm", "Player-1-BOB")
+guildMsg("second", "Bob-Realm", "Player-1-BOB")
+guildMsg("third", "Bob-Realm", "Player-1-BOB")
+check(shownToasts() == 1, "three messages from one person -> one toast")
+t = toastWith("third")
+check(t and t.title._text == "Bob  |cff999999(3)|r", "grouped toast shows a count")
+check(#t.messages == 3 and t.messages[1] == "first", "grouped toast keeps the messages")
+t._scripts.OnEnter(t)
+check(GameTooltip._lines[1] == "first" and GameTooltip._lines[3] == "third", "hover lists every grouped message")
+t._scripts.OnLeave(t)
+
+guildMsg("from al", "Al-Realm", "Player-1-AL")
+check(shownToasts() == 2, "someone else gets their own toast")
+guildMsg("fourth", "Bob-Realm", "Player-1-BOB")
+local pt, _, _, _, py = t:GetPoint(1)
+check(shownToasts() == 2 and pt == "TOP" and py == 0, "grouped toast moves back to the top")
+local al = toastWith("from al"); local _, _, _, _, ay = al:GetPoint(1)
+check(ay < 0, "the other toast moves down")
+
+tick(5); guildMsg("fifth", "Bob-Realm", "Player-1-BOB"); tick(3)
+check(t._shown and t.title._text:find("%(5%)"), "a new message restarts the grouped toast's timer")
+
+for i = 6, 14 do guildMsg("m" .. i, "Bob-Realm", "Player-1-BOB") end
+check(#t.messages == 10 and t.messages[10] == "m14" and t.title._text:find("%(14%)"),
+  "keeps the last 10 messages but counts them all")
+
+GuildToastDB.officer = true
+officerMsg("officer line", "Bob-Realm", "Player-1-BOB")
+check(toastWith("officer line") ~= t, "officer chat isn't grouped with guild chat")
+GuildToastDB.officer = false
+
+hideAllToasts()
+GuildToastDB.groupMessages = false
+guildMsg("a1", "Bob-Realm", "Player-1-BOB"); guildMsg("a2", "Bob-Realm", "Player-1-BOB")
+check(shownToasts() == 2, "grouping off -> separate toasts")
+GuildToastDB.groupMessages = true
+
+hideAllToasts()
+guildMsg(SECRET, SECRET, SECRET); guildMsg(SECRET, SECRET, SECRET)
+check(shownToasts() == 2, "hidden senders are never grouped")
 
 io.write(("ALL %d TESTS PASSED\n"):format(passed))

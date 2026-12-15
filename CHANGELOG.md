@@ -4,6 +4,17 @@ Each release's section below becomes its GitHub release notes, which WowUp
 shows as the changelog. Add a new `## vX.Y.Z` section at the top before
 tagging.
 
+## v1.4.0
+
+- **Shift-click** a toast to whisper the sender, **Ctrl-click** to invite
+  them to your group.
+- Links in toasts (items, spells, quests, achievements) work like in chat:
+  hover for the tooltip, click to open, Shift-click to link it.
+- Grouping: another message from someone whose toast is still up updates
+  that toast with a count, like **Bob (3)**. Hover it to read their recent
+  messages. Turn it off with **Group messages from one person**.
+- New **Toast width** setting (200–600 pixels).
+
 ## v1.3.0
 
 - Toasts show the sender's class icon instead of the chat bubble. The chat

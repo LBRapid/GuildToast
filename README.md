@@ -77,10 +77,24 @@ the chat bubble.
 
 | Mouse | What it does |
 | --- | --- |
-| **Hover** | Keeps the toast open and shows the full message in a tooltip |
+| **Hover** | Keeps the toast open and shows its messages in full in a tooltip |
 | **Left-click** | Opens chat ready to reply in guild (or officer) chat |
+| **Shift-click** | Opens a whisper to the sender |
+| **Ctrl-click** | Invites the sender to your group |
 | **Right-click** | Dismisses the toast |
 | **Shift-drag** | Moves the whole stack (works any time) |
+
+**Links** in a message (items, spells, quests, achievements) work like they
+do in chat: hover one for its tooltip, click it to open it, or Shift-click
+it to link it into your chat box. Clicking a link doesn't reply to or
+dismiss the toast.
+
+**Grouping:** if someone sends another message while their toast is still
+up, that toast updates instead of a new one appearing. It moves back to the
+top, shows a count like **Bob (3)**, shows their newest message, and starts
+its timer over. Hover it to read their recent messages (the last 10). Guild
+and officer messages are grouped separately. Untick **Group messages from
+one person** in `/gt` to give every message its own toast.
 
 ### Unread counter
 
@@ -187,6 +201,7 @@ account.
 | Show my own messages | Off | Toast your own guild messages too |
 | Hide during combat | Off | No toasts while you're in combat |
 | Stack new toasts upward | Off | Grow the stack up instead of down |
+| Group messages from one person | On | A new message from someone with a toast up updates that toast |
 | Show unread counter | On | Count unread guild messages at the start of the stack |
 | Open in Whisper Messenger | On | Clicking the counter opens Whisper Messenger, if installed |
 | Seconds on screen | 6 | 2–30 seconds |
@@ -194,6 +209,7 @@ account.
 | Scale | 1.0 | 0.5–2.0 |
 | Theme | Minimal | See [Themes and fonts](#themes-and-fonts) |
 | Font | Friz Quadrata | Any built-in or LibSharedMedia font |
+| Toast width | 300 | 200–600 pixels |
 | Name size / Message size | 12 / 11 | 8–24 / 8–20 |
 | Show class icons | On | Sender's class icon on toasts instead of a chat bubble |
 | Sound / Channel / Custom sound | Whisper / Master | See [Changing the sound](#changing-the-sound) |
@@ -222,7 +238,8 @@ luajit tests/run_tests.lua
 ```
 
 It covers the addon's logic (toasts, sounds, themes, fonts, the unread
-counter, class icons), not how things look in game.
+counter, class icons, click actions, links, grouping, width), not how
+things look in game.
 
 ## Releasing
 

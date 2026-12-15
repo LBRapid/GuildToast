@@ -29,10 +29,12 @@ local DEFAULTS = {
     showUnread   = true,   -- unread guild message counter at the start of the stack
     openInWM     = true,   -- clicking the counter opens Whisper Messenger if installed
     classIcons   = true,   -- sender's class icon on toasts instead of the chat bubble
+    width        = 300,    -- toast width in pixels
+    groupMessages = true,  -- a new message from someone with a toast up updates that toast
 }
 
-local TOAST_WIDTH   = 300
 local SPACING       = 6
+local MAX_GROUPED   = 10   -- messages kept per grouped toast (shown on hover)
 local FADE_IN       = 0.15
 local FADE_OUT      = 0.6
 local ICON          = "Interface\\FriendsFrame\\UI-Toast-ChatInviteIcon"
@@ -107,6 +109,11 @@ end
 local function OpenChat(cmd)
     local open = ChatFrame_OpenChat or (ChatFrameUtil and ChatFrameUtil.OpenChat)
     if open then pcall(open, cmd) end
+end
+
+local function InviteToGroup(name)
+    local invite = (C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
+    if invite then pcall(invite, name) end
 end
 
 local function InCombat()
@@ -321,7 +328,7 @@ end
 ---------------------------------------------------------------------------
 
 local anchor = CreateFrame("Frame", "GuildToastAnchor", UIParent)
-anchor:SetSize(TOAST_WIDTH, 58)
+anchor:SetSize(300, 58) -- resized to the settings once they load
 anchor:SetFrameStrata("HIGH")
 anchor:SetClampedToScreen(true)
 anchor:SetMovable(true)
@@ -391,20 +398,54 @@ local function Toast_OnUpdate(self, elapsed)
     self:SetAlpha(alpha)
 end
 
+-- Hover tooltip: the toast's recent messages in full, then what clicks do.
+local function ShowToastTooltip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    local msgs = self.messages
+    if msgs and #msgs > 0 then
+        GameTooltip:SetText(msgs[1], 1, 1, 1, 1, true)
+        for i = 2, #msgs do GameTooltip:AddLine(msgs[i], 1, 1, 1, true) end
+    else
+        GameTooltip:SetText(self.chatCmd == "/o " and "Officer chat" or "Guild chat", 1, 0.82, 0)
+    end
+    GameTooltip:AddLine("Left-click: reply   Right-click: dismiss", 0.6, 0.6, 0.6)
+    if self.sender then
+        GameTooltip:AddLine("Shift-click: whisper   Ctrl-click: invite", 0.6, 0.6, 0.6)
+    end
+    GameTooltip:AddLine("Shift-drag: move", 0.6, 0.6, 0.6)
+    GameTooltip:Show()
+end
+
 local function Toast_OnEnter(self)
     self.remaining = math.max(self.remaining, FADE_OUT)
     self:SetAlpha(1)
-    if self.fullText then
-        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:SetText(self.fullText, 1, 1, 1, 1, true)
-        GameTooltip:AddLine("Left-click: reply   Right-click: dismiss", 0.6, 0.6, 0.6)
-        GameTooltip:AddLine("Shift-drag: move", 0.6, 0.6, 0.6)
-        GameTooltip:Show()
-    end
+    ShowToastTooltip(self)
 end
 
 local function Toast_OnLeave()
     GameTooltip:Hide()
+end
+
+-- Item, spell, quest and achievement links inside a toast work like they do
+-- in chat: hover for the tooltip, click to open (or Shift-click to link it).
+local function Toast_OnHyperlinkEnter(self, link)
+    self.overLink = link
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    if pcall(GameTooltip.SetHyperlink, GameTooltip, link) then
+        GameTooltip:Show()
+    else
+        GameTooltip:Hide() -- some links (like player names) have no tooltip
+    end
+end
+
+local function Toast_OnHyperlinkLeave(self)
+    self.overLink = nil
+    if self:IsMouseOver() then ShowToastTooltip(self) else GameTooltip:Hide() end
+end
+
+local function Toast_OnHyperlinkClick(self, link, text, button)
+    self.linkClickAt = GetTime()
+    if SetItemRef then pcall(SetItemRef, link, text, button, self) end
 end
 
 -- Shift-drag any toast (or plain drag while unlocked) to move the whole stack.
@@ -427,8 +468,16 @@ end
 local function Toast_OnClick(self, button)
     -- A drag ends with a mouse-up; don't treat that as a click.
     if self.dragging or (self.dragEnd and GetTime() - self.dragEnd < 0.3) then return end
-    if button == "LeftButton" and self.chatCmd then
-        OpenChat(self.chatCmd)
+    -- A click on a link inside the toast belongs to the link.
+    if self.overLink or (self.linkClickAt and GetTime() - self.linkClickAt < 0.1) then return end
+    if button == "LeftButton" then
+        if IsShiftKeyDown() and self.sender then
+            OpenChat("/w " .. self.sender .. " ")
+        elseif IsControlKeyDown and IsControlKeyDown() and self.sender then
+            InviteToGroup(self.sender)
+        elseif self.chatCmd then
+            OpenChat(self.chatCmd)
+        end
     end
     Release(self)
 end
@@ -439,7 +488,7 @@ local function ApplyStyle(t)
     local pad = th.pad
     local font = ResolveFont(db.font)
 
-    t:SetSize(TOAST_WIDTH, ToastHeight())
+    t:SetSize(db.width, ToastHeight())
     t:SetBackdrop(th.backdrop)
     t:SetBackdropColor(unpack(th.bg))
     t:SetBackdropBorderColor(unpack(th.border))
@@ -511,6 +560,12 @@ local function CreateToast()
     t:RegisterForDrag("LeftButton")
     t:SetScript("OnDragStart", Toast_OnDragStart)
     t:SetScript("OnDragStop", Toast_OnDragStop)
+    if t.SetHyperlinksEnabled then
+        t:SetHyperlinksEnabled(true)
+        t:SetScript("OnHyperlinkEnter", Toast_OnHyperlinkEnter)
+        t:SetScript("OnHyperlinkLeave", Toast_OnHyperlinkLeave)
+        t:SetScript("OnHyperlinkClick", Toast_OnHyperlinkClick)
+    end
     return t
 end
 
@@ -523,7 +578,8 @@ Release = function(t)
     end
     if GameTooltip:IsOwned(t) then GameTooltip:Hide() end
     t:Hide()
-    t.fullText, t.chatCmd = nil, nil
+    t.chatCmd, t.chatType, t.sender, t.displayName = nil, nil, nil, nil
+    t.messages, t.count, t.overLink = nil, nil, nil
     pool[#pool + 1] = t
     Layout()
 end
@@ -630,7 +686,7 @@ badge:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 -- Restyles every toast (on screen and pooled) after a look setting changes.
 local function ApplyStyleAll()
-    anchor:SetHeight(ToastHeight())
+    anchor:SetSize(db.width, ToastHeight())
     for _, t in ipairs(active) do ApplyStyle(t) end
     for _, t in ipairs(pool) do ApplyStyle(t) end
     Layout()
@@ -638,18 +694,70 @@ local function ApplyStyleAll()
     UpdateBadge()
 end
 
+local function PlayToastSound()
+    if db.sound and GetTime() - lastSound > 1 then
+        lastSound = GetTime()
+        PlayChoice(db.soundChoice)
+    end
+end
+
+-- Keeps the toast's recent messages for its hover tooltip.
+local function RememberMessage(t, text)
+    if IsSecret(text) then return end
+    t.messages = t.messages or {}
+    t.messages[#t.messages + 1] = text
+    while #t.messages > MAX_GROUPED do table.remove(t.messages, 1) end
+end
+
+-- A toast on screen from the same person in the same chat, if grouping is on.
+local function FindGroupToast(sender, chatType)
+    if not db.groupMessages or not sender or IsSecret(sender) then return end
+    for _, t in ipairs(active) do
+        if t.sender == sender and t.chatType == chatType then return t end
+    end
+end
+
+-- Another message from someone whose toast is still up: update that toast,
+-- move it to the top, show a count, and restart its timer.
+local function AddToGroup(t, text)
+    for i, a in ipairs(active) do
+        if a == t then table.remove(active, i) break end
+    end
+    table.insert(active, 1, t)
+
+    t.count = t.count + 1
+    RememberMessage(t, text)
+    t.body:SetText(text)
+    t.title:SetText(t.displayName .. "  |cff999999(" .. t.count .. ")|r")
+    t.age = math.max(t.age, FADE_IN) -- already visible; no fade-in
+    t.remaining = db.duration
+    Layout()
+    if GameTooltip:IsOwned(t) and not t.overLink then ShowToastTooltip(t) end
+    PlayToastSound()
+end
+
 local function ShowToast(sender, text, guid, chatType)
+    local group = FindGroupToast(sender, chatType)
+    if group then
+        AddToGroup(group, text)
+        return
+    end
+
     local t = table.remove(pool) or CreateToast()
+    t.chatType, t.count, t.messages, t.overLink = chatType, 1, nil, nil
+    t.sender = (sender and not IsSecret(sender)) and sender or nil
 
     -- Sender name in class color, and the class icon, when we can tell the class.
     local classFile = ClassFromGUID(guid)
     t.classFile = classFile
     SetToastIcon(t.icon, classFile)
     if IsSecret(sender) then
+        t.displayName = nil
         t.title:SetText(sender)
         t.title:SetTextColor(1, 1, 1)
     else
         local name = (Ambiguate and sender) and Ambiguate(sender, "short") or sender or "?"
+        t.displayName = name
         t.title:SetText(name)
         local r, g, b = ClassColor(classFile)
         if r then
@@ -660,7 +768,7 @@ local function ShowToast(sender, text, guid, chatType)
     end
 
     t.body:SetText(text)
-    t.fullText = (not IsSecret(text)) and text or nil
+    RememberMessage(t, text)
 
     local r, g, b = ChatColor(chatType)
     t.accent:SetColorTexture(r, g, b, 1)
@@ -682,11 +790,7 @@ local function ShowToast(sender, text, guid, chatType)
         Release(active[#active])
     end
     Layout()
-
-    if db.sound and GetTime() - lastSound > 1 then
-        lastSound = GetTime()
-        PlayChoice(db.soundChoice)
-    end
+    PlayToastSound()
 end
 
 local function IsOwnMessage(sender, guid)
@@ -858,7 +962,7 @@ end
 
 local function BuildConfig()
     local f = CreateFrame("Frame", "GuildToastConfig", UIParent, "BackdropTemplate")
-    f:SetSize(600, 432)
+    f:SetSize(600, 466)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -879,10 +983,10 @@ local function BuildConfig()
     -- Two 300px columns; each control positions itself inside its column.
     local left = CreateFrame("Frame", nil, f)
     left:SetPoint("TOPLEFT")
-    left:SetSize(300, 382)
+    left:SetSize(300, 416)
     local right = CreateFrame("Frame", nil, f)
     right:SetPoint("TOPLEFT", 300, 0)
-    right:SetSize(300, 382)
+    right:SetSize(300, 416)
     local split = f:CreateTexture(nil, "ARTWORK")
     split:SetColorTexture(1, 1, 1, 0.08)
     split:SetWidth(1)
@@ -904,6 +1008,7 @@ local function BuildConfig()
         Layout()
         UpdateBadge()
     end)); y = y - 26
+    add(MakeCheck(left, "Group messages from one person", "groupMessages", y)); y = y - 26
     add(MakeCheck(left, "Show unread counter", "showUnread", y, UpdateBadge)); y = y - 26
     add(MakeCheck(left, "Open in Whisper Messenger"
         .. (IsWhisperMessengerLoaded() and "" or " |cff808080(not installed)|r"), "openInWM", y)); y = y - 38
@@ -924,6 +1029,7 @@ local function BuildConfig()
         function() return db.font end,
         function(k) db.font = k; ApplyStyleAll() end,
         ShowTest, "Test")); y = y - 30
+    add(MakeStepper(right, "Toast width", "width", y, 200, 600, 20, "%d", ApplyStyleAll)); y = y - 30
     add(MakeStepper(right, "Name size", "nameSize", y, 8, 24, 1, "%d", ApplyStyleAll)); y = y - 30
     add(MakeStepper(right, "Message size", "messageSize", y, 8, 20, 1, "%d", ApplyStyleAll)); y = y - 28
     add(MakeCheck(right, "Show class icons", "classIcons", y, function()
