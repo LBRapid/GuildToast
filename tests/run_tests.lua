@@ -74,6 +74,8 @@ function Methods.SetTexture(self, path) self._texture = path; self._atlas = nil 
 function Methods.SetAtlas(self, name) self._atlas = name; self._texture = nil; self._coords = nil end
 function Methods.SetTexCoord(self, ...) self._coords = { ... } end
 function Methods.SetHyperlinksEnabled(self, on) self._links = on end
+function Methods.Disable(self) self._disabled = true end
+function Methods.SetTextColor(self, r, g, b) self._color = { r, g, b } end
 
 ---------------------------------------------------------------------------
 -- Fake game API
@@ -605,5 +607,68 @@ GuildToastDB.groupMessages = true
 hideAllToasts()
 guildMsg(SECRET, SECRET, SECRET); guildMsg(SECRET, SECRET, SECRET)
 check(shownToasts() == 2, "hidden senders are never grouped")
+
+---------------------------------------------------------------------------
+-- Settings window layout
+---------------------------------------------------------------------------
+
+local C = GuildToastConfig
+if C._shown then C:Hide() end
+SlashCmdList.GUILDTOAST("")
+check(C._shown and C.selectedTab == "general" and C.pages.general._shown and not C.pages.sound._shown,
+  "settings open on the General tab")
+C.tabs.sound._scripts.OnClick(C.tabs.sound)
+check(C.pages.sound._shown and not C.pages.general._shown and C.tabs.sound.underline._shown
+  and not C.tabs.general.underline._shown, "clicking a tab shows only that page")
+for _, key in ipairs({ "general", "look", "sound", "counter" }) do
+  C.tabs[key]._scripts.OnClick(C.tabs[key])
+  assert(C.pages[key]._shown)
+end
+check(true, "all four tabs open")
+
+-- Controls live on their tab's page.
+local function pageButtons(page, text)
+  local l = {}
+  for _, f in ipairs(frames) do
+    if f._parent == page and f._kind == "Button" and f._text == text then l[#l + 1] = f end
+  end
+  return l
+end
+check(#pageButtons(C.pages.look, "Test") == 2, "theme and font pickers are on Look")
+check(#pageButtons(C.pages.sound, "Play") == 2 and #pageButtons(C.pages.sound, "Use") == 1, "sound controls are on Sound")
+
+-- "None" in the sound picker replaces the old on/off checkbox.
+GuildToastDB.sound, GuildToastDB.soundChoice = true, "kit:TELL_MESSAGE"
+C.Refresh()
+local soundPrev = pageButtons(C.pages.sound, "<")[1]
+local soundNext = pageButtons(C.pages.sound, ">")[1]
+before = sounds
+soundPrev._scripts.OnClick(soundPrev)
+check(GuildToastDB.sound == false and sounds == before, "picking None turns the sound off, silently")
+hideAllToasts(); before = sounds
+now = now + 5; guildMsg("silent", "Bob-Realm", "Player-1-BOB")
+check(sounds == before, "no sound plays with None picked")
+soundNext._scripts.OnClick(soundNext)
+check(GuildToastDB.sound == true and GuildToastDB.soundChoice == "kit:TELL_MESSAGE" and sounds == before + 1,
+  "picking a sound turns it back on and previews it")
+
+-- Counter tab
+local markRead = pageButtons(C.pages.counter, "Mark all as read")[1]
+guildMsg("unread", "Al-Realm", "Player-1-AL")
+check(GuildToastUnread._shown, "counter showing before Mark all as read")
+markRead._scripts.OnClick(markRead)
+check(not GuildToastUnread._shown, "Mark all as read clears the counter")
+local wmBox
+for _, f in ipairs(frames) do
+  if f._kind == "CheckButton" and f._parent == C.pages.counter and f._disabled then wmBox = f end
+end
+check(wmBox ~= nil, "Whisper Messenger option is greyed out when it isn't installed")
+
+-- Close button and footer
+local closeBtn = pageButtons(C, "x")[1]
+closeBtn._scripts.OnClick(closeBtn)
+check(not C._shown, "x closes the window")
+check(#pageButtons(C, "Move toasts") == 1 and #pageButtons(C, "Reset position") == 1 and #pageButtons(C, "Test toast") == 1,
+  "footer has Move, Reset position and Test toast")
 
 io.write(("ALL %d TESTS PASSED\n"):format(passed))

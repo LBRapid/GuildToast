@@ -72,7 +72,7 @@ That's it. Guild messages from other players now pop up as toasts.
 Each toast shows the sender's class icon and their name in class color,
 with the message below (up to two lines). Toasts stack, newest first, and
 fade out after a few seconds. When the class can't be told, the toast shows
-a chat bubble instead; untick **Show class icons** in `/gt` to always use
+a chat bubble instead; untick **Show class icons** on the **Look** tab of `/gt` to always use
 the chat bubble.
 
 | Mouse | What it does |
@@ -94,7 +94,8 @@ up, that toast updates instead of a new one appearing. It moves back to the
 top, shows a count like **Bob (3)**, shows their newest message, and starts
 its timer over. Hover it to read their recent messages (the last 10). Guild
 and officer messages are grouped separately. Untick **Group messages from
-one person** in `/gt` to give every message its own toast.
+one person** on the **General** tab of `/gt` to give every message its own
+toast.
 
 ### Unread counter
 
@@ -116,8 +117,8 @@ theme and font, and only appears when something is unread.
   with everything you missed.
 - **Shift-drag** it to move the whole stack.
 
-Turn it off with **Show unread counter** in `/gt`. Untick **Open in Whisper
-Messenger** to always use regular guild chat.
+Turn it off with **Show unread counter** on the **Counter** tab of `/gt`.
+Untick **Open in Whisper Messenger** there to always use regular guild chat.
 
 ### Moving the toasts
 
@@ -130,7 +131,7 @@ top of the screen.
 
 ### Themes and fonts
 
-Open `/gt` and use the **Appearance** rows. Click **<** or **>** to switch,
+Open `/gt` and go to the **Look** tab. Click **<** or **>** to switch,
 and **Test** to see a sample toast. Toasts already on screen change right
 away.
 
@@ -151,19 +152,20 @@ shortened, and leaving the name off lists the options.
 
 ### Changing the sound
 
-Open `/gt` and use the **Sound** row: click **<** or **>** to cycle through
-sounds (each one plays as you pick it) or **Play** to hear the current one.
-The list includes:
+Open `/gt` and go to the **Sound** tab. Click **<** or **>** on the
+**Sound** row to cycle through sounds (each one plays as you pick it), or
+**Play** to hear the current one. The list includes:
 
+- **None**, to turn the sound off.
 - Built-in game sounds: Whisper (default), Battle.net toast, Map ping,
   Ready check, Raid warning, Party invite.
 - Every sound from **LibSharedMedia**, if any of your other addons include it
   (many popular ones do).
 - **Custom:** type a game sound ID or a sound file path into the
-  **Custom sound** box and press **Use** (or Enter).
+  **Your own sound** box and press **Use** (or Enter).
 
-The **Channel** row picks which volume slider the sound follows (Master,
-SFX, Dialog, Ambience, Music).
+The **Volume channel** row picks which volume slider the sound follows
+(Master, SFX, Dialog, Ambience, Music).
 
 For your own sound file, put it in a folder of its own, like
 `Interface\AddOns\MySounds\ping.ogg` (not inside the GuildToast folder,
@@ -189,34 +191,56 @@ that path as the custom sound.
 
 ## Settings
 
-All of these are in the `/gt` window: **Behavior** on the left,
-**Appearance** and **Sound** on the right. Settings are saved for your whole
-account.
+Type `/gt` (or click GuildToast in the minimap addon menu). The window has
+four tabs, and three buttons along the bottom that are always there:
+**Move toasts**, **Reset position** and **Test toast**. Settings are saved
+for your whole account.
+
+**General:** which messages pop up, and for how long.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Enabled | On | Turn all toasts on or off |
-| Play a sound | On | Play the chosen sound with each toast (at most once a second) |
+| Show toasts for guild chat | On | Turn all toasts on or off |
 | Include officer chat | Off | Also toast officer chat (left-click replies with `/o`) |
 | Show my own messages | Off | Toast your own guild messages too |
-| Hide during combat | Off | No toasts while you're in combat |
-| Stack new toasts upward | Off | Grow the stack up instead of down |
 | Group messages from one person | On | A new message from someone with a toast up updates that toast |
-| Show unread counter | On | Count unread guild messages at the start of the stack |
-| Open in Whisper Messenger | On | Clicking the counter opens Whisper Messenger, if installed |
+| Hide during combat | Off | No toasts (or counter) while you're in combat |
 | Seconds on screen | 6 | 2–30 seconds |
-| Max toasts | 4 | 1–10 toasts at once; the oldest goes first |
-| Scale | 1.0 | 0.5–2.0 |
+| Max toasts at once | 4 | 1–10; the oldest goes first |
+
+**Look:** style, then size and layout.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
 | Theme | Minimal | See [Themes and fonts](#themes-and-fonts) |
 | Font | Friz Quadrata | Any built-in or LibSharedMedia font |
+| Show class icons | On | Sender's class icon on toasts instead of a chat bubble |
 | Toast width | 300 | 200–600 pixels |
 | Name size / Message size | 12 / 11 | 8–24 / 8–20 |
-| Show class icons | On | Sender's class icon on toasts instead of a chat bubble |
-| Sound / Channel / Custom sound | Whisper / Master | See [Changing the sound](#changing-the-sound) |
+| Scale | 1.0 | 0.5–2.0 |
+| Stack new toasts upward | Off | Grow the stack up instead of down |
+
+**Sound:** see [Changing the sound](#changing-the-sound).
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Sound | Whisper | The notification sound; **None** turns it off |
+| Volume channel | Master | Which volume slider the sound follows |
+| Your own sound | — | A sound ID or file path, used when you press **Use** |
+
+**Counter:** see [Unread counter](#unread-counter).
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Show unread counter | On | Count unread guild messages at the start of the stack |
+| Open in Whisper Messenger | On | Clicking the counter opens Whisper Messenger (greyed out if it isn't installed) |
+
+The Counter tab also has a **Mark all as read** button.
 
 ## Troubleshooting
 
-- **Nothing pops up:** check **Enabled** and **Hide during combat** in `/gt`.
+- **Nothing pops up:** check **Show toasts for guild chat** and **Hide
+  during combat** on the **General** tab of `/gt`.
   Your own messages are hidden unless **Show my own messages** is on, so
   test with `/gt test` or have a guildmate say something.
 - **Toasts are off screen:** type `/gt reset`.

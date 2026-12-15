@@ -960,9 +960,40 @@ local function MakeHeader(parent, text, y)
     line:SetPoint("RIGHT", parent, "RIGHT", -16, 0)
 end
 
+-- A short grey explanation under a group of settings.
+local function MakeNote(parent, text, y)
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    fs:SetPoint("TOPLEFT", 20, y)
+    fs:SetPoint("RIGHT", parent, "RIGHT", -16, 0)
+    fs:SetJustifyH("LEFT")
+    fs:SetWordWrap(true)
+    fs:SetText(text)
+    return fs
+end
+
+-- The sound picker, with "None" in place of a separate on/off checkbox.
+local function SoundPickerOptions()
+    local list = { { key = "none", name = "None" } }
+    for _, o in ipairs(SoundOptions()) do list[#list + 1] = o end
+    return list
+end
+
+local CONFIG_WIDTH  = 360
+local CONFIG_HEIGHT = 430
+local TAB_TOP       = -40  -- tab row
+local PAGE_TOP      = -66  -- where each tab's page starts
+local FOOTER        = 52   -- room for the buttons at the bottom
+
+local TABS = {
+    { key = "general", name = "General" },
+    { key = "look",    name = "Look" },
+    { key = "sound",   name = "Sound" },
+    { key = "counter", name = "Counter" },
+}
+
 local function BuildConfig()
     local f = CreateFrame("Frame", "GuildToastConfig", UIParent, "BackdropTemplate")
-    f:SetSize(600, 466)
+    f:SetSize(CONFIG_WIDTH, CONFIG_HEIGHT)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -971,96 +1002,143 @@ local function BuildConfig()
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    f:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     f:SetBackdropColor(0.06, 0.06, 0.08, 0.96)
-    f:SetBackdropBorderColor(0.25, 1, 0.25, 0.6)
+    f:SetBackdropBorderColor(0.3, 0.3, 0.34, 1)
     tinsert(UISpecialFrames, "GuildToastConfig") -- Esc closes it
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOP", 0, -12)
+    title:SetPoint("TOPLEFT", 16, -12)
     title:SetText("GuildToast")
 
-    -- Two 300px columns; each control positions itself inside its column.
-    local left = CreateFrame("Frame", nil, f)
-    left:SetPoint("TOPLEFT")
-    left:SetSize(300, 416)
-    local right = CreateFrame("Frame", nil, f)
-    right:SetPoint("TOPLEFT", 300, 0)
-    right:SetSize(300, 416)
-    local split = f:CreateTexture(nil, "ARTWORK")
-    split:SetColorTexture(1, 1, 1, 0.08)
-    split:SetWidth(1)
-    split:SetPoint("TOP", 0, -40)
-    split:SetPoint("BOTTOM", 0, 52)
+    local close = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    close:SetSize(24, 22)
+    close:SetPoint("TOPRIGHT", -10, -9)
+    close:SetText("x")
+    close:SetScript("OnClick", function() f:Hide() end)
 
     local controls = {}
-    local function add(ctl) controls[#controls + 1] = ctl end
+    local function add(ctl) controls[#controls + 1] = ctl; return ctl end
 
-    -- Left column: behavior
-    local y = -40
-    MakeHeader(left, "Behavior", y); y = y - 22
-    add(MakeCheck(left, "Enabled", "enabled", y, UpdateBadge)); y = y - 26
-    add(MakeCheck(left, "Play a sound", "sound", y)); y = y - 26
-    add(MakeCheck(left, "Include officer chat", "officer", y)); y = y - 26
-    add(MakeCheck(left, "Show my own messages", "showOwn", y)); y = y - 26
-    add(MakeCheck(left, "Hide during combat", "hideInCombat", y, UpdateBadge)); y = y - 26
-    add(MakeCheck(left, "Stack new toasts upward", "growUp", y, function()
-        Layout()
-        UpdateBadge()
-    end)); y = y - 26
-    add(MakeCheck(left, "Group messages from one person", "groupMessages", y)); y = y - 26
-    add(MakeCheck(left, "Show unread counter", "showUnread", y, UpdateBadge)); y = y - 26
-    add(MakeCheck(left, "Open in Whisper Messenger"
-        .. (IsWhisperMessengerLoaded() and "" or " |cff808080(not installed)|r"), "openInWM", y)); y = y - 38
-    add(MakeStepper(left, "Seconds on screen", "duration", y, 2, 30, 1, "%d")); y = y - 30
-    add(MakeStepper(left, "Max toasts", "maxToasts", y, 1, 10, 1, "%d", function()
+    -- Tabs: a row of flat buttons, each showing one page.
+    f.pages, f.tabs = {}, {}
+    local tabWidth = (CONFIG_WIDTH - 32) / #TABS
+    local function selectTab(key)
+        for _, tab in ipairs(TABS) do
+            local on = (tab.key == key)
+            f.pages[tab.key]:SetShown(on)
+            local b = f.tabs[tab.key]
+            b.underline:SetShown(on)
+            if on then b.label:SetTextColor(1, 0.82, 0) else b.label:SetTextColor(0.7, 0.7, 0.7) end
+        end
+        f.selectedTab = key
+    end
+    f.SelectTab = selectTab
+
+    local tabLine = f:CreateTexture(nil, "ARTWORK")
+    tabLine:SetColorTexture(1, 1, 1, 0.1)
+    tabLine:SetHeight(1)
+    tabLine:SetPoint("TOPLEFT", 16, TAB_TOP - 24)
+    tabLine:SetPoint("TOPRIGHT", -16, TAB_TOP - 24)
+
+    for i, tab in ipairs(TABS) do
+        local b = CreateFrame("Button", nil, f)
+        b:SetSize(tabWidth, 24)
+        b:SetPoint("TOPLEFT", 16 + (i - 1) * tabWidth, TAB_TOP)
+        b.label = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        b.label:SetPoint("CENTER")
+        b.label:SetText(tab.name)
+        b.underline = b:CreateTexture(nil, "ARTWORK")
+        b.underline:SetColorTexture(1, 0.82, 0, 0.9)
+        b.underline:SetHeight(2)
+        b.underline:SetPoint("BOTTOMLEFT", 6, 0)
+        b.underline:SetPoint("BOTTOMRIGHT", -6, 0)
+        b.hover = b:CreateTexture(nil, "BACKGROUND")
+        b.hover:SetAllPoints()
+        b.hover:SetColorTexture(1, 1, 1, 0.06)
+        b.hover:Hide()
+        b:SetScript("OnEnter", function(self) self.hover:Show() end)
+        b:SetScript("OnLeave", function(self) self.hover:Hide() end)
+        b:SetScript("OnClick", function() selectTab(tab.key) end)
+        f.tabs[tab.key] = b
+
+        local page = CreateFrame("Frame", nil, f)
+        page:SetPoint("TOPLEFT", 0, PAGE_TOP)
+        page:SetPoint("BOTTOMRIGHT", 0, FOOTER)
+        f.pages[tab.key] = page
+    end
+
+    -- General: which messages pop up, and for how long.
+    local p, y = f.pages.general, -6
+    MakeHeader(p, "Messages", y); y = y - 22
+    add(MakeCheck(p, "Show toasts for guild chat", "enabled", y, UpdateBadge)); y = y - 26
+    add(MakeCheck(p, "Include officer chat", "officer", y)); y = y - 26
+    add(MakeCheck(p, "Show my own messages", "showOwn", y)); y = y - 26
+    add(MakeCheck(p, "Group messages from one person", "groupMessages", y)); y = y - 34
+    MakeHeader(p, "Timing", y); y = y - 22
+    add(MakeCheck(p, "Hide during combat", "hideInCombat", y, UpdateBadge)); y = y - 34
+    add(MakeStepper(p, "Seconds on screen", "duration", y, 2, 30, 1, "%d")); y = y - 30
+    add(MakeStepper(p, "Max toasts at once", "maxToasts", y, 1, 10, 1, "%d", function()
         while #active > db.maxToasts do Release(active[#active]) end
-    end)); y = y - 30
-    add(MakeStepper(left, "Scale", "scale", y, 0.5, 2, 0.1, "%.1f", ApplyPosition))
+    end))
 
-    -- Right column: appearance and sound
-    y = -40
-    MakeHeader(right, "Appearance", y); y = y - 26
-    add(MakeCycler(right, "Theme", y, ThemeOptions,
+    -- Look: style first, then size and layout.
+    p, y = f.pages.look, -6
+    MakeHeader(p, "Style", y); y = y - 26
+    add(MakeCycler(p, "Theme", y, ThemeOptions,
         function() return db.theme end,
         function(k) db.theme = k; ApplyStyleAll() end,
         ShowTest, "Test")); y = y - 30
-    add(MakeCycler(right, "Font", y, FontOptions,
+    add(MakeCycler(p, "Font", y, FontOptions,
         function() return db.font end,
         function(k) db.font = k; ApplyStyleAll() end,
-        ShowTest, "Test")); y = y - 30
-    add(MakeStepper(right, "Toast width", "width", y, 200, 600, 20, "%d", ApplyStyleAll)); y = y - 30
-    add(MakeStepper(right, "Name size", "nameSize", y, 8, 24, 1, "%d", ApplyStyleAll)); y = y - 30
-    add(MakeStepper(right, "Message size", "messageSize", y, 8, 20, 1, "%d", ApplyStyleAll)); y = y - 28
-    add(MakeCheck(right, "Show class icons", "classIcons", y, function()
+        ShowTest, "Test")); y = y - 28
+    add(MakeCheck(p, "Show class icons", "classIcons", y, function()
         for _, t in ipairs(active) do SetToastIcon(t.icon, t.classFile) end
     end)); y = y - 34
+    MakeHeader(p, "Size and layout", y); y = y - 26
+    add(MakeStepper(p, "Toast width", "width", y, 200, 600, 20, "%d", ApplyStyleAll)); y = y - 30
+    add(MakeStepper(p, "Name size", "nameSize", y, 8, 24, 1, "%d", ApplyStyleAll)); y = y - 30
+    add(MakeStepper(p, "Message size", "messageSize", y, 8, 20, 1, "%d", ApplyStyleAll)); y = y - 30
+    add(MakeStepper(p, "Scale", "scale", y, 0.5, 2, 0.1, "%.1f", ApplyPosition)); y = y - 26
+    add(MakeCheck(p, "Stack new toasts upward", "growUp", y, function()
+        Layout()
+        UpdateBadge()
+    end))
 
-    MakeHeader(right, "Sound", y); y = y - 26
-    local function preview() PlayChoice(db.soundChoice) end
-    add(MakeCycler(right, "Sound", y, SoundOptions,
-        function() return db.soundChoice end,
-        function(k) db.soundChoice = k end,
+    -- Sound: one picker (None = silent), a channel, and an optional custom sound.
+    p, y = f.pages.sound, -6
+    local function preview()
+        if db.sound then PlayChoice(db.soundChoice) end
+    end
+    MakeHeader(p, "Notification sound", y); y = y - 26
+    add(MakeCycler(p, "Sound", y, SoundPickerOptions,
+        function() return db.sound and db.soundChoice or "none" end,
+        function(k)
+            if k == "none" then
+                db.sound = false
+            else
+                db.sound, db.soundChoice = true, k
+            end
+        end,
         preview)); y = y - 30
-    add(MakeCycler(right, "Channel", y, ChannelOptions,
+    add(MakeCycler(p, "Volume channel", y, ChannelOptions,
         function() return db.soundChannel end,
         function(k) db.soundChannel = k end,
-        preview)); y = y - 32
+        preview)); y = y - 38
 
-    local customLabel = right:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    customLabel:SetPoint("TOPLEFT", 20, y)
-    customLabel:SetText("Custom sound (sound ID or file path):")
-    y = y - 16
-
-    local input = CreateFrame("EditBox", nil, right, "InputBoxTemplate")
-    input:SetSize(200, 20)
+    MakeHeader(p, "Your own sound", y); y = y - 22
+    MakeNote(p, "A game sound ID, or a sound file inside your Interface folder, "
+        .. "like Interface\\AddOns\\MySounds\\ping.ogg. Restart the game after adding a file.", y)
+    y = y - 44
+    local input = CreateFrame("EditBox", nil, p, "InputBoxTemplate")
+    input:SetSize(240, 20)
     input:SetPoint("TOPLEFT", 26, y)
     input:SetAutoFocus(false)
     local function applyCustom()
         db.customSound = Trim(input:GetText())
         if db.customSound ~= "" then
-            db.soundChoice = "custom"
-            db.sound = true
+            db.soundChoice, db.sound = "custom", true
             PlayChoice("custom")
         elseif db.soundChoice == "custom" then
             db.soundChoice = DEFAULTS.soundChoice
@@ -1071,35 +1149,53 @@ local function BuildConfig()
     input:SetScript("OnEnterPressed", applyCustom)
     input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     add({ Refresh = function() input:SetText(db.customSound or "") end })
-
-    local use = CreateFrame("Button", nil, right, "UIPanelButtonTemplate")
-    use:SetSize(44, 22)
+    local use = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+    use:SetSize(48, 22)
     use:SetPoint("TOPRIGHT", -16, y + 1)
     use:SetText("Use")
     use:SetScript("OnClick", applyCustom)
 
-    -- Bottom row of buttons, across both columns.
-    local function button(text, x, onClick)
+    -- Counter: the unread guild message counter.
+    p, y = f.pages.counter, -6
+    MakeHeader(p, "Unread counter", y); y = y - 22
+    add(MakeCheck(p, "Show unread counter", "showUnread", y, UpdateBadge)); y = y - 26
+    local wmInstalled = IsWhisperMessengerLoaded()
+    local wm = add(MakeCheck(p, wmInstalled and "Open in Whisper Messenger"
+        or "|cff808080Open in Whisper Messenger (not installed)|r", "openInWM", y))
+    if not wmInstalled then wm:Disable() end
+    y = y - 34
+    MakeNote(p, "Counts guild messages since you last read guild chat. Left-click it to open guild "
+        .. "chat; right-click it, type /gt read, or say something in guild to mark it read.", y)
+    y = y - 56
+    local markRead = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+    markRead:SetSize(150, 24)
+    markRead:SetPoint("TOPLEFT", 20, y)
+    markRead:SetText("Mark all as read")
+    markRead:SetScript("OnClick", MarkRead)
+
+    -- Footer: the actions you reach for most, on every tab.
+    local footerWidth = (CONFIG_WIDTH - 32 - 16) / 3
+    local function button(text, i, onClick)
         local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        b:SetSize(132, 24)
-        b:SetPoint("BOTTOMLEFT", x, 16)
+        b:SetSize(footerWidth, 24)
+        b:SetPoint("BOTTOMLEFT", 16 + (i - 1) * (footerWidth + 8), 16)
         b:SetText(text)
         b:SetScript("OnClick", onClick)
         return b
     end
-    local move = button("Move toasts", 16, function() SetUnlocked(not unlocked) end)
-    button("Test toast", 160, ShowTest)
-    button("Reset position", 304, function()
+    local move = button("Move toasts", 1, function() SetUnlocked(not unlocked) end)
+    button("Reset position", 2, function()
         db.point, db.relPoint, db.x, db.y = DEFAULTS.point, DEFAULTS.relPoint, DEFAULTS.x, DEFAULTS.y
         ApplyPosition()
     end)
-    button("Close", 452, function() f:Hide() end)
+    button("Test toast", 3, ShowTest)
 
     f.Refresh = function()
         for _, c in ipairs(controls) do c:Refresh() end
         move:SetText(unlocked and "Lock position" or "Move toasts")
     end
     f:SetScript("OnShow", f.Refresh)
+    selectTab("general")
     f:Hide()
     return f
 end

@@ -14,6 +14,13 @@ tagging.
   that toast with a count, like **Bob (3)**. Hover it to read their recent
   messages. Turn it off with **Group messages from one person**.
 - New **Toast width** setting (200–600 pixels).
+- Simpler settings window: four short tabs (**General**, **Look**, **Sound**,
+  **Counter**) instead of one long two-column page, with **Move toasts**,
+  **Reset position** and **Test toast** always at the bottom.
+- The sound list now starts with **None**, replacing the separate
+  "Play a sound" checkbox.
+- The Counter tab has a **Mark all as read** button, and the Whisper
+  Messenger option is greyed out when Whisper Messenger isn't installed.
 
 ## v1.3.0
 
