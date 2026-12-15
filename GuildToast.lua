@@ -28,6 +28,7 @@ local DEFAULTS = {
     messageSize  = 11,
     showUnread   = true,   -- unread guild message counter at the start of the stack
     openInWM     = true,   -- clicking the counter opens Whisper Messenger if installed
+    classIcons   = true,   -- sender's class icon on toasts instead of the chat bubble
 }
 
 local TOAST_WIDTH   = 300
@@ -64,13 +65,43 @@ local function ChatColor(chatType)
     return 0.25, 1, 0.25
 end
 
-local function ClassColorFromGUID(guid)
+-- The sender's class ("MAGE", "WARRIOR", ...), or nil when it can't be told.
+local function ClassFromGUID(guid)
     if not guid or IsSecret(guid) or not GetPlayerInfoByGUID then return end
     local ok, _, classFile = pcall(GetPlayerInfoByGUID, guid)
-    if not ok or not classFile or IsSecret(classFile) then return end
+    if not ok or type(classFile) ~= "string" or IsSecret(classFile) or classFile == "" then return end
+    return classFile
+end
+
+local function ClassColor(classFile)
+    if not classFile then return end
     local c = (C_ClassColor and C_ClassColor.GetClassColor and C_ClassColor.GetClassColor(classFile))
         or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile])
     if c then return c.r, c.g, c.b end
+end
+
+-- Older clients only have the class icons as one sheet, cut up by
+-- CLASS_ICON_TCOORDS; the modern client also has a crisper atlas per class.
+local CLASS_ICON_SHEET = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
+
+-- Shows the class icon on a texture, or the chat bubble when the class is
+-- unknown, the option is off, or the client has no icon for that class.
+local function SetToastIcon(tex, classFile)
+    if db.classIcons and classFile then
+        local atlas = "classicon-" .. classFile:lower()
+        if tex.SetAtlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) then
+            tex:SetAtlas(atlas)
+            return
+        end
+        local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classFile]
+        if coords then
+            tex:SetTexture(CLASS_ICON_SHEET)
+            tex:SetTexCoord(unpack(coords))
+            return
+        end
+    end
+    tex:SetTexture(ICON)
+    tex:SetTexCoord(0, 1, 0, 1) -- clear any class-icon cropping from a reused toast
 end
 
 local function OpenChat(cmd)
@@ -610,14 +641,17 @@ end
 local function ShowToast(sender, text, guid, chatType)
     local t = table.remove(pool) or CreateToast()
 
-    -- Sender name, class-colored when we can tell the class.
+    -- Sender name in class color, and the class icon, when we can tell the class.
+    local classFile = ClassFromGUID(guid)
+    t.classFile = classFile
+    SetToastIcon(t.icon, classFile)
     if IsSecret(sender) then
         t.title:SetText(sender)
         t.title:SetTextColor(1, 1, 1)
     else
         local name = (Ambiguate and sender) and Ambiguate(sender, "short") or sender or "?"
         t.title:SetText(name)
-        local r, g, b = ClassColorFromGUID(guid)
+        local r, g, b = ClassColor(classFile)
         if r then
             t.title:SetTextColor(r, g, b)
         else
@@ -891,7 +925,10 @@ local function BuildConfig()
         function(k) db.font = k; ApplyStyleAll() end,
         ShowTest, "Test")); y = y - 30
     add(MakeStepper(right, "Name size", "nameSize", y, 8, 24, 1, "%d", ApplyStyleAll)); y = y - 30
-    add(MakeStepper(right, "Message size", "messageSize", y, 8, 20, 1, "%d", ApplyStyleAll)); y = y - 36
+    add(MakeStepper(right, "Message size", "messageSize", y, 8, 20, 1, "%d", ApplyStyleAll)); y = y - 28
+    add(MakeCheck(right, "Show class icons", "classIcons", y, function()
+        for _, t in ipairs(active) do SetToastIcon(t.icon, t.classFile) end
+    end)); y = y - 34
 
     MakeHeader(right, "Sound", y); y = y - 26
     local function preview() PlayChoice(db.soundChoice) end

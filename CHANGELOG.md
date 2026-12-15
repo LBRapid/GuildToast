@@ -4,6 +4,13 @@ Each release's section below becomes its GitHub release notes, which WowUp
 shows as the changelog. Add a new `## vX.Y.Z` section at the top before
 tagging.
 
+## v1.3.0
+
+- Toasts show the sender's class icon instead of the chat bubble. The chat
+  bubble is still used when the class can't be told.
+- New setting: **Show class icons** (on by default) to switch back to the
+  chat bubble.
+
 ## v1.2.0
 
 - Unread counter: a small "3 unread guild messages" counter at the start of

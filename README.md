@@ -69,9 +69,11 @@ That's it. Guild messages from other players now pop up as toasts.
 
 ### The toasts
 
-Each toast shows the sender's name in class color, with the message below
-(up to two lines). Toasts stack, newest first, and fade out after a few
-seconds.
+Each toast shows the sender's class icon and their name in class color,
+with the message below (up to two lines). Toasts stack, newest first, and
+fade out after a few seconds. When the class can't be told, the toast shows
+a chat bubble instead; untick **Show class icons** in `/gt` to always use
+the chat bubble.
 
 | Mouse | What it does |
 | --- | --- |
@@ -193,6 +195,7 @@ account.
 | Theme | Minimal | See [Themes and fonts](#themes-and-fonts) |
 | Font | Friz Quadrata | Any built-in or LibSharedMedia font |
 | Name size / Message size | 12 / 11 | 8–24 / 8–20 |
+| Show class icons | On | Sender's class icon on toasts instead of a chat bubble |
 | Sound / Channel / Custom sound | Whisper / Master | See [Changing the sound](#changing-the-sound) |
 
 ## Troubleshooting
@@ -203,11 +206,23 @@ account.
 - **Toasts are off screen:** type `/gt reset`.
 - **Two toasts for every message:** another addon or aura is also showing
   guild chat popups. Turn one of them off.
-- **No class color on a name:** in some restricted content the game hides
-  chat details from addons. GuildToast still shows the message, just without
-  the color.
+- **No class color or class icon:** in some restricted content the game
+  hides chat details from addons. GuildToast still shows the message, with
+  a plain name and a chat bubble.
 - **Custom sound doesn't play:** the file path must be inside the game's
   `Interface` folder, and the game must be restarted after adding a new file.
+
+## Running the tests
+
+`tests/run_tests.lua` runs the addon against a small fake WoW API, outside
+the game. It needs LuaJIT or Lua 5.1 (the Lua version WoW uses):
+
+```bash
+luajit tests/run_tests.lua
+```
+
+It covers the addon's logic (toasts, sounds, themes, fonts, the unread
+counter, class icons), not how things look in game.
 
 ## Releasing
 
