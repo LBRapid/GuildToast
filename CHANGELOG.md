@@ -4,6 +4,13 @@ Each release's section below becomes its GitHub release notes, which WowUp
 shows as the changelog. Add a new `## vX.Y.Z` section at the top before
 tagging.
 
+## v1.4.1
+
+- While moving the toasts, the green box has a **Center** button that
+  centers them left-to-right at the same height, and a **Done** button to
+  lock them again.
+- New `/gt center` command does the same without unlocking.
+
 ## v1.4.0
 
 - **Shift-click** a toast to whisper the sender, **Ctrl-click** to invite

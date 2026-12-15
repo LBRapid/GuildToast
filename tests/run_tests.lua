@@ -75,6 +75,7 @@ function Methods.SetAtlas(self, name) self._atlas = name; self._texture = nil; s
 function Methods.SetTexCoord(self, ...) self._coords = { ... } end
 function Methods.SetHyperlinksEnabled(self, on) self._links = on end
 function Methods.Disable(self) self._disabled = true end
+function Methods.GetTop(self) return self._top end
 function Methods.SetTextColor(self, r, g, b) self._color = { r, g, b } end
 
 ---------------------------------------------------------------------------
@@ -670,5 +671,46 @@ closeBtn._scripts.OnClick(closeBtn)
 check(not C._shown, "x closes the window")
 check(#pageButtons(C, "Move toasts") == 1 and #pageButtons(C, "Reset position") == 1 and #pageButtons(C, "Test toast") == 1,
   "footer has Move, Reset position and Test toast")
+
+---------------------------------------------------------------------------
+-- Centering
+---------------------------------------------------------------------------
+
+local function boxButton(text)
+  for _, f in ipairs(frames) do
+    if f._kind == "Button" and f._text == text and f._parent and f._parent._parent == GuildToastAnchor then return f end
+  end
+end
+local centerBtn, doneBtn = boxButton("Center"), boxButton("Done")
+check(centerBtn and doneBtn, "the move box has Center and Done buttons")
+
+SlashCmdList.GUILDTOAST("unlock")
+local moveBox = centerBtn._parent
+check(moveBox._shown, "move box shows when unlocked")
+GuildToastAnchor:ClearAllPoints(); GuildToastAnchor:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 37, -120)
+GuildToastAnchor._top = 650
+centerBtn._scripts.OnClick(centerBtn)
+local cp, crel, crp, cx, cy = GuildToastAnchor:GetPoint(1)
+check(cp == "TOP" and crel == UIParent and crp == "BOTTOM" and cx == 0 and cy == 650,
+  "Center centers it left-to-right at the same height")
+check(GuildToastDB.point == "TOP" and GuildToastDB.relPoint == "BOTTOM" and GuildToastDB.x == 0 and GuildToastDB.y == 650,
+  "centered position is saved")
+doneBtn._scripts.OnClick(doneBtn)
+check(not moveBox._shown and lastSaid():find("Anchor locked"), "Done locks the toasts again")
+
+GuildToastAnchor:ClearAllPoints(); GuildToastAnchor:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 500, -40)
+GuildToastAnchor._top = 720
+SlashCmdList.GUILDTOAST("center")
+check(GuildToastDB.x == 0 and GuildToastDB.y == 720 and lastSaid():find("centered"), "/gt center works while locked")
+
+GuildToastAnchor._top = nil
+SlashCmdList.GUILDTOAST("center")
+check(GuildToastDB.y == 720, "no position yet -> nothing changes")
+
+-- Logging in again puts it back where it was centered.
+GuildToastAnchor:ClearAllPoints()
+fire("ADDON_LOADED", "GuildToast")
+cp, crel, crp, cx, cy = GuildToastAnchor:GetPoint(1)
+check(cp == "TOP" and crp == "BOTTOM" and cx == 0 and cy == 720, "centered position is restored on login")
 
 io.write(("ALL %d TESTS PASSED\n"):format(passed))

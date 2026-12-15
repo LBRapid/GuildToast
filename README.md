@@ -59,8 +59,9 @@ update, repeat steps 2–3 with the newer zip (your settings are kept).
    **GuildToast** is ticked. If it says *out of date*, tick
    **Load out of date AddOns**.
 2. In game, type `/gt test` to see a sample toast.
-3. Type `/gt unlock`, drag the green box to where you want toasts to appear,
-   then type `/gt lock`.
+3. Type `/gt unlock` and drag the green box to where you want toasts to
+   appear (click **Center** on it to center them left-to-right), then click
+   **Done**.
 4. Type `/gt` to open settings and pick your theme, font and sound.
 
 That's it. Guild messages from other players now pop up as toasts.
@@ -123,11 +124,14 @@ Untick **Open in Whisper Messenger** there to always use regular guild chat.
 ### Moving the toasts
 
 - **Shift-drag** any toast, or
-- type `/gt unlock` (or click **Move toasts** in settings), drag the green
-  box, then `/gt lock`.
+- type `/gt unlock` (or click **Move toasts** in settings) and drag the
+  green box. The box has two buttons: **Center** puts the toasts in the
+  middle of the screen left-to-right, at the same height, and **Done**
+  locks them again (same as `/gt lock`).
 
-The position is saved. `/gt reset` puts it back in the default spot near the
-top of the screen.
+The position is saved. `/gt center` centers the toasts without unlocking
+them, and `/gt reset` puts them back in the default spot near the top of
+the screen.
 
 ### Themes and fonts
 
@@ -180,6 +184,7 @@ that path as the custom sound.
 | `/gt test` | Show a sample toast |
 | `/gt unlock` / `/gt lock` | Show / hide the draggable anchor |
 | `/gt reset` | Reset the position |
+| `/gt center` | Center the toasts left-to-right, keeping their height |
 | `/gt read` | Mark guild chat as read (clears the unread counter) |
 | `/gt theme <name>` | Switch theme: `minimal`, `classic` or `forever` |
 | `/gt font <name>` | Switch font, e.g. `arial`, `morpheus` (no name lists them) |

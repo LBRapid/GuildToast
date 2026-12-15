@@ -343,13 +343,36 @@ box:SetBackdropBorderColor(0.25, 1, 0.25, 0.9)
 box:SetFrameLevel(anchor:GetFrameLevel() + 20)
 box:Hide()
 local boxText = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-boxText:SetPoint("CENTER")
-boxText:SetText("GuildToast\n|cffaaaaaaDrag to move  -  /gt lock when done|r")
+boxText:SetPoint("LEFT", 10, 0)
+boxText:SetJustifyH("LEFT")
+boxText:SetText("GuildToast\n|cffaaaaaaDrag to move|r")
+
+-- Buttons on the box while it's unlocked: Center (top) and Done (bottom).
+box.center = CreateFrame("Button", nil, box, "UIPanelButtonTemplate")
+box.center:SetSize(72, 20)
+box.center:SetPoint("BOTTOMRIGHT", box, "RIGHT", -6, 2)
+box.center:SetText("Center")
+box.done = CreateFrame("Button", nil, box, "UIPanelButtonTemplate")
+box.done:SetSize(72, 20)
+box.done:SetPoint("TOPRIGHT", box, "RIGHT", -6, -2)
+box.done:SetText("Done")
 
 local function SavePosition()
     local point, _, relPoint, x, y = anchor:GetPoint(1)
     db.point, db.relPoint, db.x, db.y = point, relPoint, x, y
 end
+
+-- Centers the stack left-to-right on the screen, keeping its height.
+-- Offsets are in the anchor's own (scaled) units, same as GetTop's.
+local function CenterHorizontally()
+    local top = anchor:GetTop()
+    if not top then return false end
+    anchor:ClearAllPoints()
+    anchor:SetPoint("TOP", UIParent, "BOTTOM", 0, top)
+    SavePosition()
+    return true
+end
+box.center:SetScript("OnClick", CenterHorizontally)
 
 local function ApplyPosition()
     anchor:SetScale(db.scale)
@@ -827,7 +850,7 @@ local function SetUnlocked(state)
     anchor:EnableMouse(state)
     box:SetShown(state)
     if state then
-        Print("Anchor unlocked. Drag the green box, then type |cffffff00/gt lock|r.")
+        Print("Anchor unlocked. Drag the green box, click Center to center it, then Done.")
         ShowTest()
     else
         Print("Anchor locked.")
@@ -835,6 +858,7 @@ local function SetUnlocked(state)
     UpdateBadge()
     if RefreshConfig then RefreshConfig() end
 end
+box.done:SetScript("OnClick", function() SetUnlocked(false) end)
 
 ---------------------------------------------------------------------------
 -- Settings window
@@ -1296,8 +1320,10 @@ SlashCmdList.GUILDTOAST = function(msg)
         db.point, db.relPoint, db.x, db.y = DEFAULTS.point, DEFAULTS.relPoint, DEFAULTS.x, DEFAULTS.y
         ApplyPosition()
         Print("Position reset.")
+    elseif cmd == "center" or cmd == "centre" then
+        if CenterHorizontally() then Print("Toasts centered horizontally.") end
     else
-        Print("/gt (settings), /gt unlock, /gt lock, /gt test, /gt reset, /gt read, "
+        Print("/gt (settings), /gt unlock, /gt lock, /gt test, /gt reset, /gt center, /gt read, "
             .. "/gt theme <name>, /gt font <name>, /gt sound <ID|path|on|off>")
     end
 end
